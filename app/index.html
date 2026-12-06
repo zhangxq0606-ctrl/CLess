@@ -14,21 +14,215 @@
     <meta name="theme-color" content="#0E1320" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="CLess" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
+    <style>
+      html, body, #app {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        background-color: var(--cb-bg, #0E1320);
+      }
+      #cless-boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: calc(env(safe-area-inset-top, 0px) + 10px) 24px calc(env(safe-area-inset-bottom, 0px) + 30px);
+        background-color: var(--cb-bg, #0E1320);
+        background-image: var(--cb-glow, none);
+        opacity: 1;
+        transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      #cless-boot-splash.leave {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .cb-hero {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        margin-top: -32px;
+      }
+      .cb-box {
+        width: 76px;
+        height: 76px;
+        border-radius: 20px;
+        background: var(--cb-glass, rgba(255, 255, 255, 0.08));
+        border: 1px solid var(--cb-glass-bd, rgba(255, 255, 255, 0.16));
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 28px rgba(0, 0, 0, 0.16);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .cb-svg { width: 52px; height: 52px; }
+      @keyframes cbDrawC { from { stroke-dashoffset: 74; } to { stroke-dashoffset: 0; } }
+      @keyframes cbGlowD { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes cbTextIn { from { opacity: 0; } to { opacity: 1; } }
+      .cb-arc {
+        stroke-dasharray: 74;
+        stroke-dashoffset: 74;
+        animation: cbDrawC 0.64s cubic-bezier(0.38, 0.02, 0.2, 1) 0.08s forwards;
+      }
+      .cb-dia {
+        opacity: 0;
+        animation: cbGlowD 0.24s ease-out 0.66s forwards;
+      }
+      .cb-text {
+        margin-top: 17px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        opacity: 0;
+        animation: cbTextIn 0.36s ease-out 0.90s forwards;
+      }
+      .cb-wordmark {
+        font-family: Georgia, "Songti SC", "PingFang SC", -apple-system, sans-serif;
+        font-size: 31px;
+        font-weight: 600;
+        letter-spacing: 0.8px;
+        color: var(--cb-fg, #E6ECF5);
+        line-height: 1.1;
+      }
+      .cb-tagline {
+        margin-top: 10px;
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        font-size: 13px;
+        letter-spacing: 1px;
+        color: var(--cb-fg, #E6ECF5);
+        opacity: 0.68;
+      }
+      .cb-less {
+        font-family: Georgia, "Songti SC", "PingFang SC", -apple-system, sans-serif;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--cb-accent, #7CB3F8);
+        opacity: 1;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .cb-arc { animation: none; stroke-dashoffset: 0; }
+        .cb-dia, .cb-text { animation: none; opacity: 1; }
+      }
+    </style>
+    <script>
+      (function () {
+        var dark = !(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+        var t = {
+          bg: dark ? '#0E1320' : '#F3EFE6',
+          accent: dark ? '#7CB3F8' : '#2F6B54',
+          fg: dark ? '#E6ECF5' : '#1F2421',
+          isDark: dark
+        };
+        try {
+          var raw = localStorage.getItem('kb_boot_theme');
+          if (raw) {
+            var p = JSON.parse(raw);
+            if (p && /^#[0-9a-f]{6}$/i.test(p.bg || '')) t = p;
+          } else {
+            var bgOnly = localStorage.getItem('kb_last_bg');
+            if (bgOnly && /^#[0-9a-f]{6}$/i.test(bgOnly)) t.bg = bgOnly;
+          }
+        } catch (e) {}
+        var root = document.documentElement.style;
+        root.setProperty('--cb-bg', t.bg);
+        root.setProperty('--cb-accent', t.accent);
+        root.setProperty('--cb-fg', t.fg);
+        root.setProperty('--cb-diamond', t.isDark ? '#EBF4FF' : t.accent);
+        root.setProperty('--cb-glass', t.isDark ? 'rgba(255,255,255,0.075)' : 'rgba(255,255,255,0.62)');
+        root.setProperty('--cb-glass-bd', t.isDark ? 'rgba(255,255,255,0.16)' : 'rgba(31,36,33,0.10)');
+        root.setProperty('--cb-glow', t.isDark
+          ? 'radial-gradient(90% 60% at 18% 10%, rgba(124,179,248,0.18), transparent 64%)'
+          : 'radial-gradient(90% 60% at 20% 8%, rgba(255,232,194,0.45), transparent 64%)');
+        root.backgroundColor = t.bg;
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.setAttribute('content', t.bg);
+        window.__clessBootAt = Date.now();
+        window.__clessBootActive = true;
+        window.__clessDismissBootSplash = function (immediate) {
+          var el = document.getElementById('cless-boot-splash');
+          if (!el || el.dataset.done) return;
+          el.dataset.done = '1';
+          window.__clessBootActive = false;
+          if (immediate) { el.remove(); return; }
+          el.classList.add('leave');
+          setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 440);
+        };
+      })();
+    </script>
     <!--preload-links-->
     <!--app-context-->
   </head>
   <body>
+    <div id="cless-boot-splash" onclick="window.__clessDismissBootSplash && window.__clessDismissBootSplash()">
+      <div class="cb-hero">
+        <div class="cb-box">
+          <svg class="cb-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+            <path class="cb-arc" d="M35.15 13.96A15 15 0 1 0 35.15 34.04" stroke="var(--cb-accent, #7CB3F8)" stroke-width="4.2" stroke-linecap="round"/>
+            <rect class="cb-dia" x="30.2" y="20.2" width="7.6" height="7.6" rx="1.6" transform="rotate(45 34 24)" fill="var(--cb-diamond, #EBF4FF)"/>
+          </svg>
+        </div>
+        <div class="cb-text">
+          <span class="cb-wordmark">CLess</span>
+          <div class="cb-tagline">
+            <span>课表本该如此</span>
+            <span class="cb-less">Less</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      // 安全兜底：极端情况下确保开屏层不会无限阻挡界面
+      setTimeout(function () {
+        if (window.__clessBootActive && window.__clessDismissBootSplash) {
+          window.__clessDismissBootSplash();
+        }
+      }, 3600);
+    </script>
     <div id="app"><!--app-html--></div>
     <script type="module" src="/src/main.js"></script>
     <script>
       if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
         window.addEventListener('load', function () {
-          navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
+          var refreshing = false;
+          var notifyReady = function (reg) {
+            window.__clessUpdateWaiting = true;
+            window.__clessApplyUpdate = function () {
+              if (reg && reg.waiting) {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              } else {
+                location.reload();
+              }
+            };
+            window.dispatchEvent(new CustomEvent('cless-pwa-update'));
+          };
+          navigator.serviceWorker.addEventListener('controllerchange', function () {
+            if (refreshing) return;
+            refreshing = true;
+            location.reload();
+          });
+          navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
+            if (reg.waiting && navigator.serviceWorker.controller) notifyReady(reg);
+            reg.addEventListener('updatefound', function () {
+              var nw = reg.installing;
+              if (!nw) return;
+              nw.addEventListener('statechange', function () {
+                if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                  notifyReady(reg);
+                }
+              });
+            });
+            document.addEventListener('visibilitychange', function () {
+              if (document.visibilityState === 'visible') reg.update().catch(function () {});
+            });
+          }).catch(function () {});
         });
       }
     </script>

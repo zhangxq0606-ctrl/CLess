@@ -123,9 +123,88 @@ function contentTypeFor(file) {
   return "application/octet-stream";
 }
 
-async function handleDownload(request, pathname) {
+async function handleLatestJson(selfOrigin) {
+  const apiUrl = `https://api.github.com/repos/${REPO}/releases?per_page=5`;
+  let upstream;
+  try {
+    upstream = await fetch(apiUrl, {
+      headers: {
+        "User-Agent": "CLess-Update-Check/1.0",
+        Accept: "application/vnd.github+json",
+      },
+      cf: {
+        cacheEverything: true,
+        cacheTtlByStatus: { "200-299": 300, "404": 60 },
+      },
+    });
+  } catch {
+    return new Response(JSON.stringify({ error: "Upstream GitHub API unreachable" }), {
+      status: 502,
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  }
+
+  if (!upstream.ok) {
+    return new Response(JSON.stringify({ error: `GitHub API ${upstream.status}` }), {
+      status: 502,
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  }
+
+  let list = [];
+  try { list = await upstream.json(); } catch {}
+  const published = Array.isArray(list) ? list.filter((r) => r && !r.draft) : [];
+  const latest = published[0] || null;
+  if (!latest) {
+    return new Response(JSON.stringify({
+      version: null,
+      releasesUrl: `https://github.com/${REPO}/releases`,
+    }), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, max-age=120",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  }
+
+  const tag = String(latest.tag_name || "").trim();
+  const ver = tag.replace(/^v/i, "");
+  const assets = Array.isArray(latest.assets) ? latest.assets : [];
+  const apk = assets.find((a) => a && typeof a.name === "string" && a.name.toLowerCase().endsWith(".apk")) || null;
+  const apkName = apk ? apk.name : `CLess_${ver}.apk`;
+  const githubUrl = apk?.browser_download_url || `https://github.com/${REPO}/releases/download/${tag}/${apkName}`;
+  const origin = selfOrigin || "https://cless.captainxq.me";
+  const payload = {
+    version: ver,
+    tag,
+    title: latest.name || `CLess ${tag}`,
+    publishedAt: latest.published_at || "",
+    notes: String(latest.body || "").slice(0, 3000),
+    apkFileName: apkName,
+    assetSize: apk?.size || 0,
+    apkUrl: `${origin}/dl/${tag}/${apkName}`,
+    mirrorUrl: `https://ghfast.top/${githubUrl}`,
+    githubUrl,
+    releasesUrl: latest.html_url || `https://github.com/${REPO}/releases`,
+  };
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "public, max-age=300",
+      "Access-Control-Allow-Origin": "*",
+    },
+  });
+}
+
+async function handleDownload(request, pathname, selfOrigin) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method Not Allowed", { status: 405 });
+  }
+  if (pathname === "/dl/latest.json") {
+    return handleLatestJson(selfOrigin);
   }
   const match = pathname.match(DL_RE);
   if (!match) {
@@ -189,7 +268,7 @@ export default {
       return handleApiChat(request, url.origin);
     }
     if (url.pathname.startsWith("/dl/")) {
-      return handleDownload(request, url.pathname);
+      return handleDownload(request, url.pathname, url.origin);
     }
     return env.ASSETS.fetch(request);
   },

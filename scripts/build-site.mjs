@@ -3,7 +3,8 @@
 //   website-dist/          <- 官网落地页 + _worker.js + _routes.json + 品牌图标
 //   website-dist/app/      <- CLESS_RELEASE=1 零内置密钥构建的满血苹果/网页版 PWA
 import { execSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +26,38 @@ rmSync(OUT_DIR, { recursive: true, force: true });
 mkdirSync(OUT_DIR, { recursive: true });
 cpSync(WEBSITE_DIR, OUT_DIR, { recursive: true });
 cpSync(H5_DIST, join(OUT_DIR, "app"), { recursive: true });
+
+// 每次构建自动将全部 /app/assets/* 与核心壳文件注入 sw.js 预缓存并写唯一内容指纹，实现 0ms 离线秒开与稳定新版通知
+const appIndexPath = join(OUT_DIR, "app", "index.html");
+const swPath = join(OUT_DIR, "app", "sw.js");
+const assetsDir = join(OUT_DIR, "app", "assets");
+if (existsSync(appIndexPath) && existsSync(swPath)) {
+  const precacheList = [
+    "./",
+    "./index.html",
+    "./manifest.webmanifest",
+    "./favicon.svg",
+    "./icons/apple-touch-icon.png",
+    "./icons/icon-192.png",
+    "./icons/icon-512.png",
+  ];
+  if (existsSync(assetsDir)) {
+    for (const name of readdirSync(assetsDir).sort()) {
+      if (/\.(js|css|woff2?)$/i.test(name)) {
+        precacheList.push(`./assets/${name}`);
+      }
+    }
+  }
+  const hasher = createHash("sha256");
+  hasher.update(readFileSync(appIndexPath));
+  hasher.update(JSON.stringify(precacheList));
+  const buildHash = hasher.digest("hex").slice(0, 8);
+  let swText = readFileSync(swPath, "utf8");
+  swText = swText.replace(/const CACHE_NAME = "[^"]+";/, `const CACHE_NAME = "cless-pwa-${buildHash}";`);
+  swText = swText.replace(/const PRECACHE_URLS = \[[\s\S]*?\];/, `const PRECACHE_URLS = ${JSON.stringify(precacheList, null, 2)};`);
+  writeFileSync(swPath, swText, "utf8");
+  console.log(`  sw.js stamped: cless-pwa-${buildHash} (${precacheList.length} precached assets)`);
+}
 
 // 同步官网根部所需的品牌图标，复用唯一图标源
 const iconSrc = join(APP_DIR, "public");

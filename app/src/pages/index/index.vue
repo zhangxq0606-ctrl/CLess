@@ -12,7 +12,6 @@
           </view>
           <view class="week-sub-row">
             <text class="week-dates">{{ viewWeek === currentWeek ? todayDotDate : weekRangeText }}</text>
-            <text class="ver-sub">· {{ APP_VERSION }}</text>
           </view>
         </view>
 
@@ -25,6 +24,7 @@
           </view>
           <view class="icon-btn" @click="goSettings">
             <view class="kb-ico kb-ico-lg kb-ico-sliders"></view>
+            <view v-if="hasAvailableUpdate" class="top-upd-dot"></view>
           </view>
         </view>
       </view>
@@ -50,22 +50,10 @@
         </view>
       </view>
 
-      <!-- 首次启动空课表引导 -->
-      <view v-if="bases.length === 0" class="empty-guide">
-        <view class="guide-card">
-          <text class="guide-title">先把课表导进来</text>
-          <text class="guide-desc">支持主流教务导出的 .xls / .xlsx 课表直导，导入后核对一下第几周和作息即可开始使用。</text>
-          <button class="btn primary full" @click="goImport">去导入课表</button>
-          <view class="guide-sub-actions">
-            <button class="btn ghost flex1" @click="openNewCourse(1, 1)">手动加课</button>
-            <button class="btn ghost flex1" @click="loadDemo">体验示例</button>
-          </view>
-        </view>
-      </view>
-
-      <!-- 主体：支持左右横滑切周的网格容器 -->
-      <template v-else>
+      <!-- 主体：始终直接呈现周视图网格工作面（首帧延迟 1 帧挂载网格，保开屏满帧零抢主线程） -->
+      <view class="schedule-stage">
         <swiper
+          v-if="gridReady"
           class="week-swiper"
           :current="viewWeek - 1"
           :duration="220"
@@ -151,58 +139,84 @@
           </swiper-item>
         </swiper>
 
-        <!-- 输入聚焦柔和暗底遮罩 -->
-        <view v-if="aiExpanded" class="ai-scrim" :class="{ open: aiScrimOpen }" @click="collapseAiDock"></view>
-
-        <!-- 底部 A2 液态玻璃灵动对话胶囊 -->
-        <view class="bottom-dock" :class="{ 'kb-up': kbHeight > 0 }">
-          <view v-if="undoToast" class="undo-pill dock-interactive">
-            <text class="undo-info">{{ undoToast.text }}</text>
-            <view class="undo-right">
-              <text class="undo-action" @click="undoToastAction">撤销</text>
-              <text class="pill-close" @click="dismissUndoToast">×</text>
+        <!-- 空课表极简浮印（1 句轻语 + 1 枚按钮，AI 胶囊展开时自动隐去防重合） -->
+        <view v-if="isEmptySchedule" class="empty-canvas-hint" :class="{ hidden: aiExpanded }">
+          <view class="empty-canvas-inner">
+            <text class="empty-canvas-copy">导一份课表，开启这学期</text>
+            <view class="empty-import-pill" @click="goImport">
+              <text>导入课表</text>
             </view>
           </view>
+        </view>
+      </view>
 
-          <view v-else-if="feedback" class="feedback-bar dock-interactive" :class="{ err: feedbackIsError }">
-            <text class="fb-text">{{ feedback }}</text>
-            <text v-if="needKeyGuide" class="fb-link" @click="goSettings">去配置</text>
-            <text class="pill-close" @click="clearFeedback">×</text>
+      <!-- 输入聚焦柔和暗底遮罩 -->
+      <view v-if="aiExpanded" class="ai-scrim" :class="{ open: aiScrimOpen }" @click="collapseAiDock"></view>
+
+      <!-- 底部 A2 液态玻璃灵动对话胶囊 -->
+      <view class="bottom-dock" :class="{ 'kb-up': kbHeight > 0 || webKbBottom > 40 }" :style="bottomDockStyle">
+        <view v-if="pwaUpdateReady" class="undo-pill dock-interactive">
+          <text class="undo-info">新版本已就绪</text>
+          <view class="undo-right">
+            <text class="undo-action" @click="applyPwaUpdate">点此刷新</text>
+            <text class="pill-close" @click="pwaUpdateReady = false">×</text>
           </view>
+        </view>
 
-          <view class="dock-center">
-            <view
-              class="island-capsule dock-interactive"
-              :class="{ expanded: aiExpanded, focused: inputFocused }"
-              @click="openAiDock"
-            >
-              <text class="ai-spark">✦</text>
-              <text v-if="!aiExpanded" class="island-hint">一句话改课</text>
-              <view v-else class="ai-input-row" :class="{ show: aiContentVisible }">
-                <input
-                  class="ai-input"
-                  :focus="aiAutoFocus"
-                  :value="phrase"
-                  @input="phrase = $event.detail.value"
-                  @focus="onInputFocus"
-                  @blur="onInputBlur"
-                  placeholder="说一句话改课表"
-                  confirm-type="send"
-                  @confirm="submitPhrase()"
-                />
-                <view
-                  class="send-circle"
-                  :class="{ ready: Boolean(phrase.trim()), busy: busy }"
-                  @click.stop="submitPhrase()"
-                >
-                  <view v-if="!busy" class="arrow-up"></view>
-                  <text v-else class="busy-dots">···</text>
-                </view>
+        <view v-else-if="undoToast" class="undo-pill dock-interactive">
+          <text class="undo-info">{{ undoToast.text }}</text>
+          <view class="undo-right">
+            <text class="undo-action" @click="undoToastAction">撤销</text>
+            <text class="pill-close" @click="dismissUndoToast">×</text>
+          </view>
+        </view>
+
+        <view v-else-if="feedback" class="feedback-bar dock-interactive" :class="{ err: feedbackIsError }">
+          <text class="fb-text">{{ feedback }}</text>
+          <text v-if="needKeyGuide" class="fb-link" @click="goSettings">去配置</text>
+          <text class="pill-close" @click="clearFeedback">×</text>
+        </view>
+
+        <view v-else-if="showHomeUpdatePill && latestUpdateRef" class="undo-pill dock-interactive">
+          <text class="undo-info">发现新版本 v{{ latestUpdateRef.latestVersion }}</text>
+          <view class="undo-right">
+            <text class="undo-action" @click="openSettingsUpdate">查看</text>
+            <text class="pill-close" @click="dismissHomeUpdatePill">×</text>
+          </view>
+        </view>
+
+        <view class="dock-center">
+          <view
+            class="island-capsule dock-interactive"
+            :class="{ expanded: aiExpanded, focused: inputFocused }"
+            @click="openAiDock"
+          >
+            <text class="ai-spark">✦</text>
+            <text v-if="!aiExpanded" class="island-hint">一句话改课</text>
+            <view v-else class="ai-input-row" :class="{ show: aiContentVisible }">
+              <input
+                class="ai-input"
+                :focus="aiAutoFocus"
+                :value="phrase"
+                @input="phrase = $event.detail.value"
+                @focus="onInputFocus"
+                @blur="onInputBlur"
+                placeholder="说一句话改课表"
+                confirm-type="send"
+                @confirm="submitPhrase()"
+              />
+              <view
+                class="send-circle"
+                :class="{ ready: Boolean(phrase.trim()), busy: busy }"
+                @click.stop="submitPhrase()"
+              >
+                <view v-if="!busy" class="arrow-up"></view>
+                <text v-else class="busy-dots">···</text>
               </view>
             </view>
           </view>
         </view>
-      </template>
+      </view>
 
       <!-- AI 确认 / 撞名多选浮层 -->
       <view v-if="pending" class="modal-mask" :class="{ open: pendingSheetOpen }" @click="dismissPending">
@@ -387,11 +401,26 @@
 <script setup>
 import { ref, computed, watch, nextTick, onUnmounted } from "vue";
 import { onBackPress, onShow } from "@dcloudio/uni-app";
+// #ifdef H5
+import { defineAsyncComponent } from "vue";
+const ImportView = defineAsyncComponent(() => import("../../components/ImportView.vue"));
+const SettingsView = defineAsyncComponent(() => import("../../components/SettingsView.vue"));
+const CourseEditorView = defineAsyncComponent(() => import("../../components/CourseEditorView.vue"));
+// #endif
+// #ifndef H5
 import ImportView from "../../components/ImportView.vue";
 import SettingsView from "../../components/SettingsView.vue";
 import CourseEditorView from "../../components/CourseEditorView.vue";
+// #endif
 import { useScheduleStore, WEEK_NAMES, APP_VERSION } from "../../composables/timetable.js";
 import { runScheduleAi, evaluateAiInstruction } from "../../composables/ai.js";
+import {
+  latestUpdateRef,
+  hasAvailableUpdate,
+  showHomeUpdatePill,
+  dismissHomeUpdatePill,
+  silentCheckAndroidUpdate,
+} from "../../composables/updater.js";
 import {
   dateOfWeek,
   weekDateRange,
@@ -442,18 +471,32 @@ const aiContentVisible = ref(false);
 const aiAutoFocus = ref(false);
 const inputFocused = ref(false);
 const kbHeight = ref(0);
+const webKbBottom = ref(0);
 const pageLockH = ref(0);
+const pwaUpdateReady = ref(false);
+const isEmptySchedule = computed(() =>
+  bases.value.length === 0 && !adjustments.value.some(a => a && a.status === "active")
+);
+const bottomDockStyle = computed(() => {
+  if (webKbBottom.value > 40) {
+    return { bottom: `${webKbBottom.value}px` };
+  }
+  return null;
+});
 const SPLASH_TIMING = {
   holdMs: 2020, // 第一拍写 C+亮菱形(0.90s) → 顿点 → 第二拍整体静显(1.32s) → 静停(0.70s)
   fadeMs: 420,  // 纯透明度柔化淡出，课表静止承接
 };
-const splashMounted = ref(true);
+const htmlBootActive = typeof window !== "undefined" && Boolean(window.__clessBootActive);
+const splashMounted = ref(!htmlBootActive);
 const splashLeaving = ref(false);
 const splashRunKey = ref(1);
+const gridReady = ref(false);
 const undoToast = ref(null);
 let splashHoldTimer = null;
 let splashOutTimer = null;
 let undoTimer = null;
+let gridMountTimer = null;
 
 // 按当前皮肤生成「从容逆时针写 C + 收笔轻点亮微菱形」矢量动画 SVG（无多余缩放旋转）
 const splashLogoSrc = computed(() => {
@@ -499,6 +542,49 @@ try {
   }
 } catch {}
 
+// iOS Safari / PWA 键盘实时贴底跟踪（visualViewport 解决 fixed 被原生键盘盖住与顶栏飞出）
+let vvSyncHandler = null;
+let pwaUpdateHandler = null;
+function applyPwaUpdate() {
+  pwaUpdateReady.value = false;
+  try {
+    if (typeof window !== "undefined" && typeof window.__clessApplyUpdate === "function") {
+      window.__clessApplyUpdate();
+      return;
+    }
+    if (typeof location !== "undefined") location.reload();
+  } catch {}
+}
+
+if (typeof plus === "undefined" && typeof window !== "undefined") {
+  if (window.visualViewport) {
+    let baseFullH = window.innerHeight;
+    vvSyncHandler = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      if (window.innerHeight > baseFullH) baseFullH = window.innerHeight;
+      const refH = Math.max(window.innerHeight, baseFullH);
+      const rawKb = Math.max(0, Math.round(refH - vv.height - vv.offsetTop));
+      const nextKb = rawKb > 40 ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+      const prev = webKbBottom.value;
+      webKbBottom.value = nextKb;
+      // 防止 iOS 弹出键盘时把整页顶栏顶出屏幕
+      if (nextKb > 40 && (window.scrollY > 0 || vv.offsetTop > 0)) {
+        try { window.scrollTo(0, 0); } catch {}
+        webKbBottom.value = Math.max(0, Math.round(window.innerHeight - vv.height));
+      }
+      if (nextKb === 0 && prev > 40 && aiExpanded.value && !inputFocused.value && !phrase.value.trim() && !busy.value) {
+        finishCollapseCapsule();
+      }
+    };
+    window.visualViewport.addEventListener("resize", vvSyncHandler);
+    window.visualViewport.addEventListener("scroll", vvSyncHandler);
+  }
+  pwaUpdateHandler = () => { pwaUpdateReady.value = true; };
+  window.addEventListener("cless-pwa-update", pwaUpdateHandler);
+  if (window.__clessUpdateWaiting) pwaUpdateReady.value = true;
+}
+
 function clearSplashTimers() {
   if (splashHoldTimer) { clearTimeout(splashHoldTimer); splashHoldTimer = null; }
   if (splashOutTimer) { clearTimeout(splashOutTimer); splashOutTimer = null; }
@@ -529,12 +615,39 @@ function replaySplash() {
   startSplash(SPLASH_TIMING.holdMs);
 }
 
-startSplash(SPLASH_TIMING.holdMs);
+// H5/PWA 若已有 HTML 0ms 原生首帧开屏接管，则不重复播放 Vue 开屏，按已播时长无缝淡出
+if (htmlBootActive) {
+  const elapsed = Date.now() - (Number(window.__clessBootAt) || Date.now());
+  const remain = Math.max(0, SPLASH_TIMING.holdMs - elapsed);
+  splashHoldTimer = setTimeout(() => {
+    try { window.__clessDismissBootSplash && window.__clessDismissBootSplash(); } catch {}
+    splashHoldTimer = null;
+  }, remain);
+} else {
+  startSplash(SPLASH_TIMING.holdMs);
+}
+
+// 首帧后立即在开屏背后挂载课表网格，避免抢占第 0 帧主线程
+gridMountTimer = setTimeout(() => {
+  gridReady.value = true;
+  gridMountTimer = null;
+}, 32);
+
+// Android App 端延迟 3.2 秒静默检查更新（24 小时限频，失败静默）
+silentCheckAndroidUpdate(APP_VERSION);
 
 onUnmounted(() => {
   clearSplashTimers();
+  if (gridMountTimer) clearTimeout(gridMountTimer);
   if (kbListenerBound && typeof uni.offKeyboardHeightChange === "function") {
     try { uni.offKeyboardHeightChange(handleKeyboardHeightChange); } catch {}
+  }
+  if (vvSyncHandler && typeof window !== "undefined" && window.visualViewport) {
+    window.visualViewport.removeEventListener("resize", vvSyncHandler);
+    window.visualViewport.removeEventListener("scroll", vvSyncHandler);
+  }
+  if (pwaUpdateHandler && typeof window !== "undefined") {
+    window.removeEventListener("cless-pwa-update", pwaUpdateHandler);
   }
   if (undoTimer) clearTimeout(undoTimer);
   if (feedbackTimer) clearTimeout(feedbackTimer);
@@ -700,7 +813,12 @@ function selectWeek(w) { viewWeek.value = w; closeWeekDrawer(); }
 function backToCurrentWeek() { viewWeek.value = currentWeek.value; closeWeekDrawer(); }
 function goImport() { openSubView("import"); }
 function goSettings() { openSubView("settings"); }
-function loadDemo() { store.seedDemoCourses(); viewWeek.value = currentWeek.value; }
+function openSettingsUpdate() {
+  openSubView("settings");
+  setTimeout(() => {
+    settingsRef.value?.openAboutUpdate?.();
+  }, 260);
+}
 
 onBackPress(() => {
   if (detailItem.value && detailSheetOpen.value) { closeDetail(); return true; }
@@ -784,7 +902,8 @@ function openAiDock() {
     if (!inputFocused.value) aiAutoFocus.value = true;
     return;
   }
-  if (!pageLockH.value) {
+  // 仅 Android App 端（adjustResize）需要锁高防网格跳动；iOS / 网页端走 visualViewport 抬升底栏
+  if (typeof plus !== "undefined" && !pageLockH.value) {
     try { pageLockH.value = uni.getSystemInfoSync().windowHeight || 0; } catch {}
   }
   // 胶囊舒展、轻暗罩与唤起输入法同拍启动，消掉原先 85ms 分段割裂感
@@ -1233,6 +1352,7 @@ function onEditorDeleted() {
   margin-right: -8rpx;
 }
 .icon-btn {
+  position: relative;
   width: 74rpx;
   height: 74rpx;
   border-radius: 50%;
@@ -1242,6 +1362,16 @@ function onEditorDeleted() {
   justify-content: center;
 }
 .icon-btn:active { background: var(--kb-bg-subtle); }
+.top-upd-dot {
+  position: absolute;
+  top: 14rpx;
+  right: 14rpx;
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: var(--kb-danger);
+  box-shadow: 0 0 0 3rpx var(--kb-bg-page);
+}
 
 .week-drawer-mask {
   position: fixed;
@@ -1290,20 +1420,65 @@ function onEditorDeleted() {
 .week-chip.current { border: 2rpx solid var(--kb-accent); color: var(--kb-accent); }
 .week-chip.active { background: var(--kb-accent); color: var(--kb-accent-fg); }
 
-.empty-guide { flex: 1; display: flex; align-items: center; justify-content: center; padding: 40rpx 32rpx; }
-.guide-card {
-  width: 100%;
-  background: var(--kb-bg-surface);
-  border-radius: 28rpx;
-  padding: 40rpx 32rpx;
-  box-shadow: var(--kb-shadow);
+.schedule-stage {
+  flex: 1;
+  height: 0;
+  min-height: 0;
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 20rpx;
 }
-.guide-title { font-size: 36rpx; font-weight: 700; color: var(--kb-text-main); }
-.guide-desc { font-size: 26rpx; color: var(--kb-text-sub); line-height: 1.55; }
-.guide-sub-actions { display: flex; gap: 16rpx; }
+.empty-canvas-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 48rpx 120rpx;
+  opacity: 1;
+  transition: opacity 0.16s ease;
+}
+.empty-canvas-hint.hidden {
+  opacity: 0;
+}
+.empty-canvas-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24rpx;
+}
+.empty-canvas-copy {
+  font-size: 25rpx;
+  color: var(--kb-text-muted);
+  letter-spacing: 0.8rpx;
+}
+.empty-import-pill {
+  pointer-events: auto;
+  height: 70rpx;
+  padding: 0 42rpx;
+  border-radius: 99rpx;
+  background: var(--kb-glass-sheen), var(--kb-glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(190%);
+  backdrop-filter: blur(18px) saturate(190%);
+  border: 1rpx solid var(--kb-glass-border);
+  box-shadow: var(--kb-glass-rim);
+  color: var(--kb-accent);
+  font-size: 26rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
+}
+.empty-canvas-hint.hidden .empty-import-pill {
+  pointer-events: none;
+}
+.empty-import-pill:active {
+  transform: scale(0.96);
+  opacity: 0.82;
+}
 
 /* 横滑周视图 */
 .week-swiper { flex: 1; height: 0; min-height: 0; }
@@ -1521,10 +1696,10 @@ function onEditorDeleted() {
   z-index: 30;
   padding: 0 20rpx calc(18rpx + env(safe-area-inset-bottom, 0px));
   pointer-events: none;
-  transition: padding-bottom 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: bottom 0.16s cubic-bezier(0.22, 1, 0.36, 1), padding-bottom 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .bottom-dock.kb-up {
-  padding-bottom: 16rpx;
+  padding-bottom: 14rpx;
 }
 .dock-interactive { pointer-events: auto; }
 .dock-center { display: flex; justify-content: center; }
@@ -1646,6 +1821,12 @@ function onEditorDeleted() {
   line-height: 52rpx;
   padding: 0 4rpx;
   color: var(--kb-text-main);
+}
+@supports (-webkit-touch-callout: none) {
+  .ai-input,
+  .follow-input {
+    font-size: 16px;
+  }
 }
 .send-circle {
   width: 50rpx;

@@ -51,8 +51,8 @@ function ensureStatusBarWatcher() {
   );
   // 原生 WebView 背景同步成主题底色：键盘收回视口重排瞬间不露默认浅色底（白线一闪）
   watch(
-    () => activeThemeComputed.value.nativeBg,
-    (bg) => syncNativeBackground(bg),
+    () => activeThemeComputed.value,
+    (theme) => syncNativeBackground(theme?.nativeBg, theme),
     { immediate: true }
   );
 }
@@ -63,7 +63,7 @@ function parseHexColorInt(hex) {
   return (0xff000000 | parseInt(m[1], 16)) | 0;
 }
 
-function syncNativeBackground(bg) {
+function syncNativeBackground(bg, themeMeta = null) {
   if (!bg) return;
   try {
     if (typeof document !== "undefined") {
@@ -76,6 +76,17 @@ function syncNativeBackground(bg) {
         document.head.appendChild(meta);
       }
       if (meta) meta.setAttribute("content", bg);
+      try {
+        window.localStorage?.setItem("kb_last_bg", bg);
+        if (themeMeta) {
+          window.localStorage?.setItem("kb_boot_theme", JSON.stringify({
+            bg,
+            accent: themeMeta.accent || (themeMeta.isDark ? "#7CB3F8" : "#2F6B54"),
+            fg: themeMeta.fg || (themeMeta.isDark ? "#E6ECF5" : "#1F2421"),
+            isDark: Boolean(themeMeta.isDark),
+          }));
+        }
+      } catch {}
     }
   } catch {}
   try {
