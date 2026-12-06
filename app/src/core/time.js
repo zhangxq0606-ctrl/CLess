@@ -72,15 +72,15 @@ function migrateThemeId(id, list, fallback) {
 export function resolveActiveTheme(settings, systemIsDark = false) {
   const mode = settings?.themeMode || "system";
   const isDark = mode === "dark" ? true : mode === "light" ? false : Boolean(systemIsDark);
-  const lightId = migrateThemeId(settings?.lightTheme, LIGHT_THEMES, "paper");
+  const lightId = migrateThemeId(settings?.lightTheme, LIGHT_THEMES, "seafoam");
   const darkId = migrateThemeId(settings?.darkTheme, DARK_THEMES, "starry");
   const themeId = isDark ? darkId : lightId;
   const list = isDark ? DARK_THEMES : LIGHT_THEMES;
   // swatch 与该主题 --kb-bg-page 保持一致，供原生 WebView 背景同步用（防键盘收回露原生白底）
   const meta = list.find(t => t.id === themeId);
-  const bg = meta?.swatch || (isDark ? "#0e1320" : "#f3efe6");
-  const accent = meta?.accent || (isDark ? "#7CB3F8" : "#2F6B54");
-  const fg = meta?.fg || (isDark ? "#e6ecf5" : "#1f2421");
+  const bg = meta?.swatch || (isDark ? "#0e1320" : "#edf5f5");
+  const accent = meta?.accent || (isDark ? "#7CB3F8" : "#267A8C");
+  const fg = meta?.fg || (isDark ? "#e6ecf5" : "#14262a");
   return { isDark, mode, themeId, themeClass: `theme-${themeId}`, nativeBg: bg, accent, fg };
 }
 
@@ -96,7 +96,7 @@ export function createDefaultSettings() {
     showSunday: true,
     showNonCurrentWeek: false,
     themeMode: "system",
-    lightTheme: "paper",
+    lightTheme: "seafoam",
     darkTheme: "starry",
     aiConfig: { apiKey: "", apiBase: "https://api.deepseek.com", model: "deepseek-chat" },
     hasCompletedOnboarding: false,

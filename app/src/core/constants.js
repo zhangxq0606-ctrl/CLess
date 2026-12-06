@@ -33,6 +33,15 @@ export const DEFAULT_TIME_RULE = {
 
 export const LIGHT_THEMES = [
   {
+    id: "seafoam",
+    name: "海盐薄荷",
+    tag: "玻璃晴海",
+    swatch: "#EDF5F5",
+    preview: "radial-gradient(120% 90% at 20% 0%, rgba(176,236,232,0.68), transparent 65%), #EDF5F5",
+    accent: "#267A8C",
+    fg: "#14262a",
+  },
+  {
     id: "paper",
     name: "晨光亚麻",
     tag: "暖纸斜阳",
@@ -49,15 +58,6 @@ export const LIGHT_THEMES = [
     preview: "radial-gradient(120% 90% at 85% 0%, rgba(196,214,255,0.65), transparent 65%), #ECEFF5",
     accent: "#3D4FD1",
     fg: "#141824",
-  },
-  {
-    id: "seafoam",
-    name: "海盐薄荷",
-    tag: "玻璃晴海",
-    swatch: "#EDF5F5",
-    preview: "radial-gradient(120% 90% at 20% 0%, rgba(176,236,232,0.68), transparent 65%), #EDF5F5",
-    accent: "#267A8C",
-    fg: "#14262a",
   },
   {
     id: "sakura",

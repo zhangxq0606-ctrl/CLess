@@ -218,11 +218,14 @@
         </view>
       </view>
 
-      <!-- AI 确认 / 撞名多选浮层 -->
+      <!-- AI 确认 / 撞名多选 / 追问 / 查课浮层（对齐详情抽屉轻盈工艺） -->
       <view v-if="pending" class="modal-mask" :class="{ open: pendingSheetOpen }" @click="dismissPending">
-        <view class="sheet-card" @click.stop>
+        <view class="sheet-card ai-sheet" @click.stop>
+          <view class="grab-bar"></view>
+
           <template v-if="pending.needPickTarget">
-            <text class="sheet-title">选择目标课程</text>
+            <text class="ai-eyebrow">✦ 请确认目标</text>
+            <text class="sheet-title ai-sheet-title kb-serif">选择要调整的课程</text>
             <view class="cand-list">
               <view
                 v-for="c in pending.needPickTarget"
@@ -231,14 +234,15 @@
                 @click="pickCandidate('target', c.id)"
               >
                 <text class="cand-name">{{ c.course }}</text>
-                <text class="cand-meta">{{ WEEK_NAMES[c.weekday - 1] }} 第{{ c.startSection }}-{{ c.endSection }}节 {{ c.location }}</text>
+                <text class="cand-meta">{{ WEEK_NAMES[c.weekday - 1] }} 第{{ c.startSection }}-{{ c.endSection }}节{{ c.location ? " · " + c.location : "" }}</text>
               </view>
             </view>
-            <button class="btn ghost full" @click="dismissPending">取消</button>
+            <button class="btn ai-btn-cancel full" @click="dismissPending">取消</button>
           </template>
 
           <template v-else-if="pending.needPickSwap">
-            <text class="sheet-title">选择要对调的课程</text>
+            <text class="ai-eyebrow">✦ 课程对调</text>
+            <text class="sheet-title ai-sheet-title kb-serif">选择要对调的课程</text>
             <view class="cand-list">
               <view
                 v-for="c in pending.needPickSwap"
@@ -247,14 +251,15 @@
                 @click="pickCandidate('swap', c.id)"
               >
                 <text class="cand-name">{{ c.course }}</text>
-                <text class="cand-meta">{{ WEEK_NAMES[c.weekday - 1] }} 第{{ c.startSection }}-{{ c.endSection }}节 {{ c.location }}</text>
+                <text class="cand-meta">{{ WEEK_NAMES[c.weekday - 1] }} 第{{ c.startSection }}-{{ c.endSection }}节{{ c.location ? " · " + c.location : "" }}</text>
               </view>
             </view>
-            <button class="btn ghost full" @click="dismissPending">取消</button>
+            <button class="btn ai-btn-cancel full" @click="dismissPending">取消</button>
           </template>
 
           <template v-else-if="pending.needPickRevert">
-            <text class="sheet-title">选择要撤销的调整</text>
+            <text class="ai-eyebrow">✦ 撤销记录</text>
+            <text class="sheet-title ai-sheet-title kb-serif">选择要撤销的调整</text>
             <view class="cand-list">
               <view
                 v-for="c in pending.needPickRevert"
@@ -266,43 +271,79 @@
                 <text class="cand-meta">{{ c.summary }}</text>
               </view>
             </view>
-            <button class="btn ghost full" @click="dismissPending">取消</button>
+            <button class="btn ai-btn-cancel full" @click="dismissPending">取消</button>
           </template>
 
           <template v-else-if="pending.question">
-            <text class="sheet-title">补充信息</text>
+            <text class="ai-eyebrow">✦ 需要补充</text>
+            <text class="sheet-title ai-sheet-title kb-serif">还差一点信息</text>
             <text class="sheet-desc">{{ pending.question }}</text>
-            <view class="follow-row">
+            <view class="follow-pill">
               <input
                 class="follow-input"
                 :value="reply"
                 @input="reply = $event.detail.value"
                 placeholder="补充课程名、星期或节次"
-                confirm-type="done"
+                confirm-type="send"
                 @confirm="submitPhrase(true)"
               />
-              <button class="send-btn" :disabled="busy" @click="submitPhrase(true)">再解析</button>
+              <view
+                class="send-circle"
+                :class="{ ready: Boolean(reply.trim()), busy: busy }"
+                @click.stop="submitPhrase(true)"
+              >
+                <view v-if="!busy" class="arrow-up"></view>
+                <text v-else class="busy-dots">···</text>
+              </view>
             </view>
-            <button class="btn ghost full" style="margin-top: 16rpx;" @click="dismissPending">取消</button>
+            <button class="btn ai-btn-cancel full" style="margin-top: 22rpx;" @click="dismissPending">取消</button>
           </template>
 
           <template v-else-if="pending.queryReply">
-            <text class="sheet-title">课表查询</text>
-            <text class="sheet-desc">{{ pending.queryReply }}</text>
-            <button class="btn primary full" style="margin-top: 16rpx;" @click="dismissPending">知道了</button>
+            <text class="ai-eyebrow">✦ 课表查询</text>
+            <text class="ai-query-text">{{ pending.queryReply }}</text>
+            <button class="btn ai-btn-ok full" style="margin-top: 30rpx;" @click="dismissPending">知道了</button>
           </template>
 
-          <template v-else>
-            <text class="sheet-title">{{ pending.isRevert ? "确认撤销" : "确认调整" }}</text>
-            <view class="confirm-lines">
-              <text v-for="(line, i) in pending.lines" :key="i" class="confirm-line">{{ line }}</text>
+          <template v-else-if="pendingConfirmView">
+            <text class="ai-eyebrow">✦ {{ pendingConfirmView.eyebrow }}</text>
+            <view class="detail-head ai-confirm-head">
+              <view class="detail-bar" :class="pendingConfirmView.barClass"></view>
+              <text class="sheet-title detail-title-txt kb-serif">{{ pendingConfirmView.title }}</text>
+              <text v-if="pendingConfirmView.isEvent" class="detail-event-tag">事项</text>
             </view>
+
+            <view v-if="pendingConfirmView.revertLines.length" class="ai-revert-list">
+              <text v-for="(line, i) in pendingConfirmView.revertLines" :key="i" class="ai-revert-line">{{ line }}</text>
+            </view>
+
+            <view v-else class="detail-hero ai-confirm-rows">
+              <view v-if="pendingConfirmView.timeText" class="detail-line">
+                <view class="d-ico-box"><view class="kb-ico kb-ico-sm kb-ico-clock"></view></view>
+                <view class="d-time-wrap">
+                  <text class="d-val-main">{{ pendingConfirmView.timeText }}</text>
+                  <text v-if="pendingConfirmView.timeSub" class="d-val-dim">{{ pendingConfirmView.timeSub }}</text>
+                </view>
+              </view>
+
+              <view v-if="pendingConfirmView.location" class="detail-line">
+                <view class="d-ico-box"><view class="kb-ico kb-ico-sm kb-ico-pin"></view></view>
+                <text class="d-val-main">{{ pendingConfirmView.location }}</text>
+              </view>
+
+              <view v-if="pendingConfirmView.scopeText" class="detail-line">
+                <view class="d-ico-box"><view class="kb-ico kb-ico-sm kb-ico-cal"></view></view>
+                <text class="d-val-main">{{ pendingConfirmView.scopeText }}</text>
+              </view>
+            </view>
+
             <view v-if="pending.conflictWarning" class="conflict-warn">
               <text>{{ pending.conflictWarning }}</text>
             </view>
-            <view class="sheet-actions">
-              <button class="btn ghost flex1" @click="dismissPending">取消</button>
-              <button class="btn primary flex1" @click="applyPending">{{ pending.isRevert ? "确认撤销" : "确认" }}</button>
+
+            <view class="sheet-actions ai-sheet-actions">
+              <button class="btn ai-btn-cancel flex1" @click="dismissPending">取消</button>
+              <button class="btn ai-btn-ok flex1" @click="applyPending">{{ pending.isRevert ? "确认撤销" : "确认" }}</button>
             </view>
           </template>
         </view>
@@ -1066,6 +1107,89 @@ async function submitPhrase(isFollowUp = false) {
     busy.value = false;
   }
 }
+
+const pendingConfirmView = computed(() => {
+  const p = pending.value;
+  if (!p || p.needPickTarget || p.needPickSwap || p.needPickRevert || p.question || p.queryReply) return null;
+  if (p.isRevert) {
+    return {
+      eyebrow: "确认撤销",
+      title: (p.revertIds?.length || 0) > 1 ? `撤销 ${p.revertIds.length} 条记录` : "恢复原课表",
+      barClass: "ai-bar-accent",
+      isEvent: false,
+      timeText: "",
+      timeSub: "",
+      location: "",
+      scopeText: "",
+      revertLines: p.lines || ["撤销选中的调课记录"],
+    };
+  }
+  const list = p.adjustments || [];
+  if (!list.length) return null;
+
+  const findBase = (sid) => (sid ? bases.value.find(b => b.id === sid) : null);
+  const findAdd = (sid) => (sid && String(sid).startsWith("add:") ? adjustments.value.find(a => a.id === String(sid).slice(4)) : null);
+  const formatScope = (adj) => (
+    adj.scope?.kind === "from_now_on"
+      ? `第 ${adj.scope.startWeek} 周起到学期末`
+      : adj.scope?.kind === "specific_weeks"
+        ? formatWeeksText(adj.scope.weeks)
+        : `仅第 ${adj.anchorWeek} 周`
+  );
+
+  // 跨周调课（取消原周 + 新增目标周）
+  if (list.length === 2 && list[0].type === "cancel" && list[1].type === "add") {
+    const [cAdj, aAdj] = list;
+    const base = findBase(cAdj.target?.sessionId);
+    const title = aAdj.target?.course || base?.course || p.instruction?.target?.course || "课程";
+    const ch = aAdj.change || {};
+    return {
+      eyebrow: "跨周调课",
+      title,
+      barClass: base ? `c-${(base.colorIndex || 0) % 12}` : "ai-bar-accent",
+      isEvent: false,
+      timeText: ch.weekday ? `${WEEK_NAMES[ch.weekday - 1]} 第${ch.startSection}-${ch.endSection}节` : "",
+      timeSub: ch.startSection ? sectionTimeText(settings.value, ch.startSection, ch.endSection) : "",
+      location: ch.location || base?.location || "",
+      scopeText: `第 ${cAdj.anchorWeek} 周调至第 ${aAdj.anchorWeek} 周`,
+      revertLines: [],
+    };
+  }
+
+  const adj = list[0];
+  const base = findBase(adj.target?.sessionId);
+  const prevAdd = findAdd(adj.target?.sessionId);
+  const isEvent = adj.target?.kind === "event" || adj.change?.kind === "event" || prevAdd?.target?.kind === "event" || prevAdd?.change?.kind === "event";
+  const noun = isEvent ? "事项" : "课程";
+  const targetName = base?.course || prevAdd?.target?.course || adj.target?.course || p.instruction?.target?.course || noun;
+
+  let eyebrow = "调整课程";
+  let title = targetName;
+  if (adj.type === "add") eyebrow = isEvent ? "新增事项" : "新增课程";
+  else if (adj.type === "cancel") eyebrow = isEvent ? "取消事项" : "取消课程";
+  else if (adj.type === "reschedule") eyebrow = isEvent ? "调整事项" : "调整课程";
+  else if (adj.type === "swap") {
+    eyebrow = "课程对调";
+    const swapBase = findBase(adj.swapWith?.sessionId);
+    const swapAdd = findAdd(adj.swapWith?.sessionId);
+    const swapName = swapBase?.course || swapAdd?.target?.course || "另一门课";
+    title = `${targetName} ↔ ${swapName}`;
+  }
+
+  const ch = adj.change || {};
+  const hasSlot = (adj.type === "reschedule" || adj.type === "add") && ch.weekday;
+  return {
+    eyebrow,
+    title,
+    barClass: base ? `c-${(base.colorIndex || 0) % 12}` : "ai-bar-accent",
+    isEvent,
+    timeText: hasSlot ? `${WEEK_NAMES[ch.weekday - 1]} 第${ch.startSection}-${ch.endSection}节` : "",
+    timeSub: hasSlot ? sectionTimeText(settings.value, ch.startSection, ch.endSection) : "",
+    location: ch.location || (adj.type === "reschedule" ? (base?.location || prevAdd?.change?.location || "") : ""),
+    scopeText: formatScope(adj),
+    revertLines: [],
+  };
+});
 
 function setPendingModal(val) {
   if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
@@ -1903,7 +2027,9 @@ function onEditorDeleted() {
   right: 0;
   top: 0;
   bottom: 0;
-  background: rgba(15, 23, 42, 0.48);
+  background: rgba(15, 23, 42, 0.16);
+  -webkit-backdrop-filter: blur(1.5px);
+  backdrop-filter: blur(1.5px);
   z-index: 99;
   display: flex;
   align-items: flex-end;
@@ -1920,8 +2046,9 @@ function onEditorDeleted() {
   overflow-y: auto;
   background: var(--kb-bg-modal, var(--kb-bg-surface));
   border-top: 1rpx solid var(--kb-top-edge, transparent);
-  border-radius: 34rpx 34rpx 0 0;
-  padding: 28rpx 30rpx calc(38rpx + env(safe-area-inset-bottom, 0px));
+  border-radius: 40rpx 40rpx 0 0;
+  padding: 20rpx 36rpx calc(44rpx + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -10rpx 36rpx rgba(15, 23, 42, 0.08);
   transform: translateY(100%);
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
@@ -1929,31 +2056,127 @@ function onEditorDeleted() {
 .modal-mask.open .sheet-card {
   transform: translateY(0);
 }
-.detail-sheet { padding-top: 18rpx; }
+.detail-sheet { padding-top: 20rpx; }
 .grab-bar {
-  width: 64rpx;
-  height: 7rpx;
+  width: 58rpx;
+  height: 6rpx;
   border-radius: 99rpx;
-  background: var(--kb-border);
+  background: var(--kb-border-strong);
+  opacity: 0.65;
   margin: 0 auto 24rpx;
 }
+.ai-eyebrow {
+  display: block;
+  font-size: 22rpx;
+  font-weight: 600;
+  letter-spacing: 0.6rpx;
+  color: var(--kb-accent);
+  margin-bottom: 10rpx;
+}
+.ai-sheet-title {
+  font-size: 35rpx;
+  line-height: 1.3;
+}
+.ai-confirm-head {
+  padding-bottom: 24rpx;
+  margin-bottom: 26rpx;
+}
+.ai-bar-accent {
+  background-color: var(--kb-accent);
+  color: var(--kb-accent);
+}
+.ai-confirm-rows {
+  gap: 24rpx;
+}
+.ai-revert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+  padding: 4rpx 0 8rpx;
+}
+.ai-revert-line {
+  font-size: 28rpx;
+  color: var(--kb-text-main);
+  line-height: 1.5;
+}
+.ai-query-text {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 29rpx;
+  color: var(--kb-text-main);
+  line-height: 1.65;
+}
+.ai-sheet-actions {
+  margin-top: 34rpx;
+  gap: 20rpx;
+}
+.btn.ai-btn-cancel {
+  height: 72rpx;
+  line-height: 70rpx;
+  border-radius: 99rpx;
+  background: transparent;
+  border: 1.5rpx solid var(--kb-border-strong);
+  color: var(--kb-text-sub);
+  font-size: 26.5rpx;
+  font-weight: 500;
+  letter-spacing: 0.6rpx;
+}
+.btn.ai-btn-ok {
+  height: 72rpx;
+  line-height: 72rpx;
+  border-radius: 99rpx;
+  background: linear-gradient(162deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 58%), var(--kb-accent);
+  color: var(--kb-accent-fg);
+  font-size: 26.5rpx;
+  font-weight: 600;
+  letter-spacing: 0.8rpx;
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.36), 0 6rpx 16rpx rgba(15, 23, 42, 0.08);
+}
+.btn.ai-btn-cancel:active,
+.btn.ai-btn-ok:active {
+  transform: scale(0.97);
+  opacity: 0.88;
+}
 .sheet-title { font-size: 32rpx; font-weight: 700; color: var(--kb-text-main); display: block; }
-.sheet-desc { font-size: 26rpx; color: var(--kb-text-sub); margin: 14rpx 0 18rpx; display: block; }
-.cand-list { display: flex; flex-direction: column; gap: 12rpx; margin: 18rpx 0 22rpx; }
-.cand-item { background: var(--kb-bg-input); border-radius: 16rpx; padding: 18rpx 20rpx; display: flex; flex-direction: column; gap: 4rpx; }
+.sheet-desc { font-size: 27rpx; color: var(--kb-text-sub); margin: 14rpx 0 22rpx; display: block; line-height: 1.55; }
+.cand-list { display: flex; flex-direction: column; gap: 14rpx; margin: 22rpx 0 28rpx; }
+.cand-item {
+  background: var(--kb-bg-subtle);
+  border-radius: 20rpx;
+  padding: 20rpx 24rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+.cand-item:active { transform: scale(0.985); opacity: 0.85; }
 .cand-name { font-size: 28rpx; font-weight: 600; color: var(--kb-text-main); }
 .cand-meta { font-size: 23rpx; color: var(--kb-text-sub); }
-.confirm-lines { margin: 18rpx 0; display: flex; flex-direction: column; gap: 8rpx; }
-.confirm-line { font-size: 27rpx; color: var(--kb-text-main); line-height: 1.5; }
-.conflict-warn { background: var(--kb-warn-bg); color: var(--kb-warn-fg); border-radius: 12rpx; padding: 14rpx 16rpx; font-size: 24rpx; margin-bottom: 18rpx; }
-.follow-row { display: flex; gap: 12rpx; align-items: center; }
+.conflict-warn {
+  background: var(--kb-warn-bg);
+  color: var(--kb-warn-fg);
+  border-radius: 18rpx;
+  padding: 16rpx 20rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  margin-top: 24rpx;
+}
+.follow-pill {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 8rpx 8rpx 8rpx 24rpx;
+  border-radius: 99rpx;
+  background: var(--kb-bg-input);
+  border: 1rpx solid var(--kb-border);
+}
 .follow-input {
   flex: 1;
-  background: var(--kb-bg-input);
-  border-radius: 14rpx;
-  height: 74rpx;
-  line-height: 74rpx;
-  padding: 0 20rpx;
+  min-width: 0;
+  background: transparent;
+  height: 56rpx;
+  line-height: 56rpx;
+  padding: 0 6rpx;
   font-size: 26rpx;
   color: var(--kb-text-main);
 }

@@ -247,6 +247,7 @@ check("底座9：固定上课时长联动推算下课时间", () => {
 });
 
 check("底座10：双槽位主题解析与跟随系统切换", () => {
+  eq(normalizeSettings({}).lightTheme, "seafoam", "默认浅色主题为海盐薄荷");
   const cfg = normalizeSettings({ themeMode: "system", lightTheme: "cloud", darkTheme: "starry" });
   eq(resolveActiveTheme(cfg, false).themeId, "cloud", "系统浅色走浅色槽");
   eq(resolveActiveTheme(cfg, true).themeId, "starry", "系统深色走深色槽");

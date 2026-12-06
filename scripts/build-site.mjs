@@ -59,6 +59,19 @@ if (existsSync(appIndexPath) && existsSync(swPath)) {
   console.log(`  sw.js stamped: cless-pwa-${buildHash} (${precacheList.length} precached assets)`);
 }
 
+// 为官网静态资源 styles.css / app.js 注入内容哈希查询参数，防止浏览器与边缘节点缓存旧版本
+const siteIndexPath = join(OUT_DIR, "index.html");
+if (existsSync(siteIndexPath)) {
+  let siteHtml = readFileSync(siteIndexPath, "utf8");
+  for (const file of ["styles.css", "app.js"]) {
+    const filePath = join(OUT_DIR, file);
+    if (!existsSync(filePath)) continue;
+    const hash = createHash("sha256").update(readFileSync(filePath)).digest("hex").slice(0, 8);
+    siteHtml = siteHtml.replaceAll(`./${file}`, `./${file}?v=${hash}`);
+  }
+  writeFileSync(siteIndexPath, siteHtml, "utf8");
+}
+
 // 同步官网根部所需的品牌图标，复用唯一图标源
 const iconSrc = join(APP_DIR, "public");
 if (existsSync(join(iconSrc, "favicon.svg"))) {
@@ -73,6 +86,9 @@ if (existsSync(join(iconSrc, "icons", "apple-touch-icon.png"))) {
 console.log("[3/3] 校验部署产物完整性与零密钥泄露...");
 const required = [
   "index.html",
+  "styles.css",
+  "app.js",
+  "assets/qr-cless.svg",
   "_worker.js",
   "_routes.json",
   "app/index.html",
