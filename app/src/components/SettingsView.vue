@@ -612,12 +612,12 @@
           <text class="ab-upd-pill">当前 {{ APP_VERSION }}</text>
           <text class="ab-upd-arrow">→</text>
           <text class="ab-upd-pill acc">最新 v{{ updateInfo.latestVersion }}</text>
-          <text v-if="updateInfo.assetSize" class="ab-upd-dim">{{ formatBytesLabel(updateInfo.assetSize) }}</text>
+          <text v-if="isAndroid && updateInfo.assetSize" class="ab-upd-dim">{{ formatBytesLabel(updateInfo.assetSize) }}</text>
         </view>
         <scroll-view class="ab-upd-notes" scroll-y>
-          <text class="ab-upd-text">{{ updateInfo.notes || "包含最新功能优化与问题修复，覆盖安装保留本地课表。" }}</text>
+          <text class="ab-upd-text">{{ updateInfo.notes || (isAndroid ? "包含最新功能优化与问题修复，覆盖安装保留本地课表。" : "包含最新优化与问题修复，刷新网页版即可生效并保留本地课表。") }}</text>
         </scroll-view>
-        <view v-if="downloadingApk" class="ab-upd-prog">
+        <view v-if="isAndroid && downloadingApk" class="ab-upd-prog">
           <text class="ab-upd-prog-txt">正在下载安装包… {{ downloadPct }}%</text>
         </view>
         <view class="ab-upd-actions">
@@ -632,12 +632,12 @@
           <button
             v-else
             class="sv-ps-save"
-            @click="openExternalUrl(updateInfo.apkUrl || updateInfo.releasesUrl)"
+            @click="refreshWebAppUpdate"
           >
-            前往下载页面
+            立即刷新更新
           </button>
           <text
-            v-if="updateInfo.mirrorUrl || updateInfo.releasesUrl"
+            v-if="isAndroid && (updateInfo.mirrorUrl || updateInfo.releasesUrl)"
             class="ab-upd-alt"
             @click="openExternalUrl(updateInfo.mirrorUrl || updateInfo.releasesUrl)"
           >
@@ -663,6 +663,8 @@ import {
   isAndroidAppEnv,
   openExternalUrl,
   checkLatestRelease,
+  checkWebAppUpdate,
+  applyWebAppRefresh,
   downloadAndInstallApk,
 } from "../composables/updater.js";
 import {
@@ -1356,34 +1358,44 @@ function closeUpdateSheet() {
   setTimeout(() => { updateSheetOpen.value = false; }, 200);
 }
 
+async function refreshWebAppUpdate() {
+  closeUpdateSheet();
+  await applyWebAppRefresh();
+}
+
 async function handleCheckUpdate() {
   if (checkingUpdate.value) return;
-  // 网页 / iPhone PWA 端：先检测是否有待激活的 Service Worker 新版本
-  if (!isAndroid && typeof window !== "undefined") {
-    if (window.__clessUpdateWaiting && typeof window.__clessApplyUpdate === "function") {
-      uni.showModal({
-        title: "发现新版本",
-        content: "新版网页应用已在后台就绪，立即刷新即可生效（保留本地课表）。",
-        confirmText: "立即刷新",
-        success: (res) => { if (res.confirm) window.__clessApplyUpdate(); },
-      });
-      return;
-    }
-    try {
-      if (navigator.serviceWorker) {
-        const reg = await navigator.serviceWorker.getRegistration();
-        if (reg) await reg.update();
-      }
-    } catch {}
-  }
   checkingUpdate.value = true;
   try {
+    // 网页 / iPhone PWA 端：只走 Service Worker 与缓存刷新通道，绝不引导下载 Android APK
+    if (!isAndroid && typeof window !== "undefined") {
+      const swState = await checkWebAppUpdate();
+      if (swState.ready) {
+        checkingUpdate.value = false;
+        uni.showModal({
+          title: "发现新版本",
+          content: "新版网页应用已在后台就绪，立即刷新即可生效（保留本地课表）。",
+          confirmText: "立即刷新",
+          success: (res) => { if (res.confirm) applyWebAppRefresh(); },
+        });
+        return;
+      }
+      const info = await checkLatestRelease(APP_VERSION);
+      updateInfo.value = info;
+      if (info.hasUpdate) {
+        openUpdateSheet();
+      } else {
+        uni.showToast({ title: `当前已是最新网页版 ${APP_VERSION}`, icon: "none" });
+      }
+      return;
+    }
+
     const info = await checkLatestRelease(APP_VERSION);
     updateInfo.value = info;
     if (info.hasUpdate) {
       openUpdateSheet();
     } else if (!info.hasRelease) {
-      uni.showToast({ title: isAndroid ? `当前 ${APP_VERSION}（暂未发布新包）` : "已是最新网页版", icon: "none" });
+      uni.showToast({ title: `当前 ${APP_VERSION}（暂未发布新包）`, icon: "none" });
     } else {
       uni.showToast({ title: `当前已是最新版本 ${APP_VERSION}`, icon: "none" });
     }

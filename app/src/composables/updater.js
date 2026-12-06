@@ -101,6 +101,64 @@ export function isAndroidAppEnv() {
   return typeof plus !== "undefined" && plus.os?.name === "Android";
 }
 
+// 网页 / iPhone PWA：触发并短暂等待 Service Worker 新版本进入待激活态
+export async function checkWebAppUpdate() {
+  if (typeof window === "undefined") return { ready: false };
+  if (window.__clessUpdateWaiting && typeof window.__clessApplyUpdate === "function") {
+    return { ready: true };
+  }
+  if (!("serviceWorker" in navigator)) return { ready: false, unsupported: true };
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return { ready: false };
+    if (reg.waiting && navigator.serviceWorker.controller) {
+      window.__clessUpdateWaiting = true;
+      return { ready: true };
+    }
+    await reg.update().catch(() => {});
+    if (reg.waiting && navigator.serviceWorker.controller) {
+      window.__clessUpdateWaiting = true;
+      return { ready: true };
+    }
+    if (reg.installing) {
+      await new Promise((resolve) => {
+        const sw = reg.installing;
+        if (!sw) { resolve(); return; }
+        const done = () => { clearTimeout(timer); resolve(); };
+        const timer = setTimeout(done, 6000);
+        sw.addEventListener("statechange", () => {
+          if (sw.state === "installed" || sw.state === "activated" || sw.state === "redundant") done();
+        });
+      });
+    }
+    return {
+      ready: Boolean(window.__clessUpdateWaiting || (reg.waiting && navigator.serviceWorker.controller)),
+    };
+  } catch {
+    return { ready: false };
+  }
+}
+
+// 网页 / iPhone PWA：优先激活待更新 SW，否则清理静态资源缓存并重载（保留 localStorage 课表）
+export async function applyWebAppRefresh() {
+  if (typeof window === "undefined") return;
+  try {
+    if (window.__clessUpdateWaiting && typeof window.__clessApplyUpdate === "function") {
+      window.__clessApplyUpdate();
+      return;
+    }
+    if (typeof caches !== "undefined" && caches.keys) {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k.startsWith("cless-pwa-")).map((k) => caches.delete(k)));
+    }
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update().catch(() => {});
+    }
+  } catch {}
+  try { window.location.reload(); } catch {}
+}
+
 export function openExternalUrl(url) {
   const clean = String(url || "").trim();
   if (!clean) return;
