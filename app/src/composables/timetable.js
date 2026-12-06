@@ -20,7 +20,7 @@ const SETTINGS_KEY = "kb_settings";
 const BASE_KEY = "kb_bases";
 const ADJ_KEY = "kb_adjustments";
 
-export const APP_VERSION = "v0.1.1";
+export const APP_VERSION = "v0.1.2";
 export const WEEK_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
 // 单例响应式状态，跨页面（首页 / 导入 / 设置）自动同步

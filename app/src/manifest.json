@@ -2,8 +2,8 @@
     "name" : "CLess",
     "appid" : "__UNI__1A33ECF",
     "description" : "课表本该如此 Less —— 零广告、AI 驱动的轻盈大学课表",
-    "versionName" : "0.1.1",
-    "versionCode" : "101",
+    "versionName" : "0.1.2",
+    "versionCode" : "102",
     "transformPx" : false,
     /* 5+App特有相关 */
     "app-plus" : {
@@ -24,7 +24,7 @@
         "distribute" : {
             /* android打包配置（正式包名：me.captainxq.cless） */
             "android" : {
-                "abiFilters" : [ "arm64-v8a", "armeabi-v7a" ],
+                "abiFilters" : [ "arm64-v8a" ],
                 "permissions" : [
                     "<uses-permission android:name=\"android.permission.INTERNET\"/>",
                     "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",

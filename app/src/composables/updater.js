@@ -45,6 +45,14 @@ export function dismissHomeUpdatePill() {
 
 export const CHANGELOG_RELEASES = [
   {
+    version: "v0.1.2",
+    date: "2026-12-06",
+    items: [
+      { tag: "优化", text: "Android 安装包精简为纯 64 位架构（arm64-v8a），安装包体积大幅瘦身、下载更轻快" },
+      { tag: "优化", text: "官网下载与 App 内更新统一使用同域 HTTPS 加密通道，全程安全无浏览器告警" },
+    ],
+  },
+  {
     version: "v0.1.1",
     date: "2026-12-06",
     items: [
