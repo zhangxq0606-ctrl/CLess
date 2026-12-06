@@ -1,0 +1,21 @@
+# 密钥、证书与本机配置（永不提交）
+.env.local
+app/src/composables/key.local.js
+*.keystore
+*.jks
+*.p12
+
+# 依赖与产物
+node_modules/
+dist/
+unpackage/
+website-dist/
+.wrangler/
+app/.hbuilderx/
+
+# 过程文件（保留容器，不自动删除）
+.tmp/
+
+# 系统文件
+Thumbs.db
+.DS_Store

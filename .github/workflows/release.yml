@@ -1,0 +1,94 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0; leave empty to use v<package.json version>)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Resolve release tag
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$REF_NAME"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            VER=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("package.json","utf8")).version)')
+            TAG="v$VER"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: $TAG"
+      - run: npm --prefix app ci
+      - run: npm run test
+      - name: Verify version consistency with tag
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: node scripts/sync-version.mjs --check --tag "$TAG"
+      - name: Verify release builds (zero embedded key)
+        env:
+          CLESS_RELEASE: "1"
+        run: |
+          npm run build:app
+          npm run build:h5
+
+  draft-release:
+    needs: preflight
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create GitHub Release draft (ready for signed APK upload)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          VER="${TAG#v}"
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, skipping creation."
+            exit 0
+          fi
+          cat <<EOF > release-notes.md
+          CLess ${TAG}（Android 正式签名安装包 + iOS 网页版 PWA）
+
+          ### 下载与使用
+          - **Android**：下载 \`CLess_${VER}.apk\` 直接安装（包名 \`me.captainxq.cless\`，后续新版支持保留课表覆盖升级）。
+          - **iPhone / iPad**：使用 Safari 打开 [https://cless.captainxq.me/app/](https://cless.captainxq.me/app/) → 点「分享」→「添加到主屏幕」，即可全屏沉浸使用。
+
+          ### 首次安装提示（Android 侧载）
+          - 未上架国内应用商店时，系统可能弹出「未知来源 / 风险提示」，选择「仍要安装 / 继续安装」即可。
+          - 本地课表完全离线存储在手机内，AI 一句话改课功能支持在设置页自填任意 OpenAI 兼容 API Key。
+          EOF
+          gh release create "$TAG" \
+            -R "$REPO" \
+            --draft \
+            --prerelease \
+            --target "${{ github.sha }}" \
+            --title "CLess ${TAG}" \
+            --notes-file release-notes.md

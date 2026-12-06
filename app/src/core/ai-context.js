@@ -1,0 +1,156 @@
+// AI 上下文构建、系统提示词与容错 JSON 提取（零框架依赖，供 ai.js、编排层与 Node 单测共用）
+import { WEEK_NAMES } from "./constants.js";
+import { todayDateStr, formatWeeksText } from "./time.js";
+import { computeScheduleFacts } from "./ai-instruction.js";
+
+export const AI_SYSTEM_PROMPT = `你是大学课表助手。把用户的话解析成课表调整指令、临时事项新增、撤销指令或查课回答，输出严格的 JSON，不要输出任何其他内容。
+
+周次说明：中国高校一学期约 16-20 个教学周，课程可能只在部分周上课（如单周=第1,3,5...周，双周=第2,4,6...周）。用户说"就这周""下周开始"时，相对当前所在周或正在查看的周计算。
+
+输出格式：
+{
+  "action": "reschedule | cancel | swap | add | revert | query",
+  "kind": "course | event（仅 action=add 时区分：普通课程/补课填 course；讲座/会议/考试/答辩/小组讨论/自习/活动等临时事项填 event）",
+  "revert_scope": "last | match | null（仅 action=revert 时填写：撤销刚才/上一条填 last，按课名指定恢复填 match）",
+  "target": { "course": "课程名或事项名原文或null", "weekday": 数字1-7(周一=1)或null, "section": "节次原文或null", "week": "周次原文或null", "date": "绝对日期YYYY-MM-DD或null", "adjustment_id": "仅 action=revert 且明确命中生效调整列表的 id 时填写，否则 null" },
+  "change": { "new_weekday": 数字1-7或null, "new_section": "节次或时间原文或null", "section_shift": 相对节次偏移整数(如往前挪一节填-1，推迟两节填2)或null, "new_location": "教室/地点或null", "new_date": "绝对日期YYYY-MM-DD或null", "new_week_scope": "this_week_only | from_now_on | specific_weeks | null", "note": "补充备注或null" },
+  "reply": "当 action=query 时用简洁自然语言直接给出查询结论，其他情况为空字符串",
+  "ambiguity": { "detected": 布尔, "question": "需要追问时的问题，否则为空字符串" }
+}
+
+规则：
+1. 结合输入中的「今天与明天真实课表、真实本周与当前查看周生效课表、生效中的调课与临时事项、其他周课程摘要、剩余课次统计、空闲节次与作息表」精准匹配课程全称与时间。
+2. 遇到"明天""后天""下周三"或"6月10号"等日期表达时，结合今天日期推算并填入 date / new_date（YYYY-MM-DD）及对应 weekday。
+3. 支持在已调过位置或已临时添加的课/事项上继续修改或取消（直接参考生效课表与生效调整列表定位，不必拘泥于原课表位置）。
+4. 当用户要添加讲座、宣讲会、小组讨论、开会、答辩、考试等非正式课表安排时，设 action="add"、kind="event"，把事项名填进 target.course，时间/地点填入 change，new_week_scope 默认 this_week_only（有具体日期则填 new_date）。
+5. 当用户说"撤销刚才那条调课""恢复本周的高数""取消刚才加的讲座"时：若要撤回已有调课记录设 action="revert"（优先从生效调整列表匹配 adjustment_id，或设 revert_scope="last"/"match"）；若是取消刚加的某次课/事项，用 revert 或 cancel 均可。
+6. 遇到"往前挪一节""提前两节""推迟一节"等相对描述时，填入 change.section_shift（如 -1、-2、1），同时保留 new_section 原文或 null。
+7. 只有当课表里有多门同名/近似课且用户没给出星期节次，或对调双方节次完全缺失，或用户想改课但未说明是哪门课（如"就这周换，下周恢复正常"），或范围过大无法锁定具体课（如"把周五的课全取消"）时，才设对应改课 action（禁止改成 query）并设 detected=true、在 ambiguity.question 里追问；禁止无依据猜测课程。节次、口语时间（如"下午""晚上""第三四节""2点半"）保留原文即可，不算模糊。
+8. 当用户只是查课、找空课、问剩余课次或问上课时间地点（如"这周哪天下午没课""明天有什么课""高数还剩几节"）时，设 action="query"，严格依据上下文给出的事实在 reply 里给出简明回答（禁止编造），detected=false。
+9. 未明确说出"从下周开始""以后都""每周""一直"时，new_week_scope 默认一律填 this_week_only（禁止擅自改成 from_now_on）；明确"从下周开始""以后都"→ from_now_on；明确周次（如"第10周""单周"）→ specific_weeks。当 new_week_scope="from_now_on" 且用户说了起始周（如"14周及以后""从第14周起"）时，target.week 必须填纯数字周次原文（如"14"或"第14周"），不要带"及以后""起"等修饰词。
+10. 课程对调（swap）时，target.course 填第一门，change.new_weekday / new_section 填第二门的时段；双方明确时设 detected=false 且 question 为空字符串。
+11. 只输出 JSON，不解释。`;
+
+function formatSessionLine(s, extra = "") {
+  const wd = WEEK_NAMES[(s.weekday || 1) - 1] || `周${s.weekday}`;
+  const loc = s.location ? `@${s.location}` : "";
+  const tag = s.kind === "event" ? "[事项]" : "";
+  const mod = s.from && String(s.from).startsWith("adj:") ? "(已调)" : "";
+  return `${wd}${s.startSection}-${s.endSection}节:${tag}${s.course}${loc}${mod}${extra}`;
+}
+
+function summarizeSectionTimes(settings) {
+  const secs = settings?.sections || [];
+  if (!secs.length) return "";
+  return secs.map(s => `${s.index}:${s.start}-${s.end}`).join(" ");
+}
+
+export function buildAiScheduleContext(bases, adjustments, settings, viewWeek, todayStr = todayDateStr()) {
+  const facts = computeScheduleFacts(bases, adjustments, settings, viewWeek, todayStr);
+  const { todayInfo, tomorrowInfo, totalWeeks, viewEval, realWeekEval } = facts;
+  const todayWdName = WEEK_NAMES[todayInfo.weekday - 1];
+  const tomorrowWdName = WEEK_NAMES[tomorrowInfo.weekday - 1];
+
+  const activeText = viewEval.sessions.length
+    ? viewEval.sessions.slice(0, 60).map(s => formatSessionLine(s)).join("；")
+    : "本周暂无课程";
+
+  const nonCurrentText = viewEval.nonCurrentSessions.length
+    ? viewEval.nonCurrentSessions
+      .slice(0, 35)
+      .map(s => formatSessionLine(s, `(${formatWeeksText(s.weeks) || "非本周"})`))
+      .join("；")
+    : "无";
+
+  const todayText = facts.todaySessions.length
+    ? facts.todaySessions.map(s => formatSessionLine(s)).join("；")
+    : "今天无课";
+
+  const tomorrowText = facts.tomorrowSessions.length
+    ? facts.tomorrowSessions.map(s => formatSessionLine(s)).join("；")
+    : "明天无课";
+
+  const lines = [
+    `今天真实日期：${todayStr}（${todayWdName}，属于第${todayInfo.week}周${todayInfo.inTerm ? "" : "，学期未开始或已结束"}）；明天：${facts.tomorrowStr}（${tomorrowWdName}，第${tomorrowInfo.week}周）；当前正在查看第${viewWeek}周（全学期共${totalWeeks}周）。`,
+    `今天实际课表：${todayText}`,
+    `明天实际课表：${tomorrowText}`,
+  ];
+
+  // 查看周与真实本周不同时，补充真实本周的生效课表与空闲，避免翻到下周问本周答偏
+  if (todayInfo.week !== viewWeek) {
+    const realText = realWeekEval.sessions.length
+      ? realWeekEval.sessions.slice(0, 60).map(s => formatSessionLine(s)).join("；")
+      : "真实本周暂无课程";
+    lines.push(`真实本周（第${todayInfo.week}周）生效课表：${realText}`);
+    lines.push(`真实本周（第${todayInfo.week}周）空闲节次：${facts.realWeekFreeSlots}`);
+  }
+
+  lines.push(`第${viewWeek}周生效课表：${activeText}`);
+  lines.push(`第${viewWeek}周空闲节次：${facts.viewFreeSlots}`);
+
+  if (facts.activeAdjustments.length > 0) {
+    const adjSummary = facts.activeAdjustments
+      .slice(-15)
+      .map(a => `[id=${a.id}]${a.summary}`)
+      .join("；");
+    lines.push(`当前生效中的调课/临时事项（按时间顺序，最后一条为最近）：${adjSummary}`);
+  }
+
+  lines.push(`其他周课程（非本周/单双周）：${nonCurrentText}`);
+
+  if (facts.remainingByCourse.length > 0) {
+    const remText = facts.remainingByCourse
+      .slice(0, 25)
+      .map(x => `${x.course}剩${x.count}次`)
+      .join("、");
+    lines.push(`本学期剩余课次统计（含今天及以后）：${remText}`);
+  }
+
+  const secText = summarizeSectionTimes(settings);
+  if (secText) lines.push(`节次作息：${secText}`);
+
+  return lines.join("\n");
+}
+
+// 兼容推理模型 <think> 标签、Markdown 代码块与附带说明文字的严格 JSON 对象提取
+export function extractJsonObject(rawText) {
+  let s = String(rawText || "").trim();
+  if (!s) throw new Error("模型返回为空");
+
+  // 剥离推理模型可能输出的 <think>...</think> 思考过程，避免其中花括号干扰提取
+  s = s.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  if (!s) throw new Error("模型仅返回了思考过程，未输出 JSON");
+
+  const isPlainObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
+  const fenced = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidates = fenced ? [fenced[1].trim(), s] : [s];
+  for (const cand of candidates) {
+    try {
+      const parsed = JSON.parse(cand);
+      if (isPlainObj(parsed)) return parsed;
+    } catch {}
+  }
+
+  for (let start = s.indexOf("{"); start >= 0; start = s.indexOf("{", start + 1)) {
+    let depth = 0, inStr = false, esc = false;
+    for (let i = start; i < s.length; i++) {
+      const ch = s[i];
+      if (esc) { esc = false; continue; }
+      if (ch === "\\" && inStr) { esc = true; continue; }
+      if (ch === "\"") { inStr = !inStr; continue; }
+      if (inStr) continue;
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          try {
+            const parsed = JSON.parse(s.slice(start, i + 1));
+            if (isPlainObj(parsed)) return parsed;
+          } catch { break; }
+        }
+      }
+    }
+  }
+  throw new Error("模型返回的不是有效 JSON");
+}

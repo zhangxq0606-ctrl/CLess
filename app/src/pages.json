@@ -1,0 +1,21 @@
+{
+	"pages": [
+		{
+			"path": "pages/index/index",
+			"style": {
+				"navigationStyle": "custom",
+				"navigationBarTitleText": "CLess",
+				"app-plus": {
+					"softinputMode": "adjustResize",
+					"background": "#0E1320"
+				}
+			}
+		}
+	],
+	"globalStyle": {
+		"navigationBarTextStyle": "white",
+		"navigationBarTitleText": "CLess",
+		"navigationBarBackgroundColor": "#0E1320",
+		"backgroundColor": "#0E1320"
+	}
+}

@@ -1,0 +1,1046 @@
+// 数据模型与纯逻辑引擎测试
+// 运行：node src/model.test.mjs
+import { deflateRawSync } from "node:zlib";
+import {
+  MAX_SECTIONS_COUNT,
+  makeWeeks,
+  bitmapFor,
+  weekFromDate,
+  resolveWeek,
+  detectConflicts,
+  createDefaultSettings,
+  normalizeSettings,
+  generateSectionsFromRule,
+  startDateFromCurrentWeek,
+  bitAt,
+  mergeImportedCourses,
+  applyImportMerge,
+  pruneRevertedAdjustments,
+  layoutDayColumns,
+  sectionsFromTime,
+  parseRelativeSectionShift,
+  buildAdjustmentFromInstruction,
+  computeScheduleFacts,
+  exportBackupPayload,
+  parseBackupPayload,
+  parseWeeksInput,
+  formatWeeksText,
+  updateSectionTime,
+  resolveActiveTheme,
+  pickCourseColorIndex,
+  detectFileKind,
+  decodeTextBytes,
+  parseCourseFile,
+  parseWeeksFromMeta,
+  extractCoursesFromGrid,
+  gridToCompactText,
+  formatUnparsedCellsForAi,
+  registerExtractor,
+  getExtractors,
+  buildAiScheduleContext,
+  extractJsonObject,
+  buildAiMessages,
+  evaluateAiInstruction,
+  runAiTurn,
+} from "./model.mjs";
+
+const SETTINGS = { startDate: "2026-09-07", totalWeeks: 18, sectionsCount: 12, sections: generateSectionsFromRule(undefined, 12) };
+let pass = 0, fail = 0;
+function check(name, fn) {
+  try { fn(); pass++; console.log(`通过  ${name}`); }
+  catch (e) { fail++; console.log(`失败  ${name}\n      ${e.message}`); }
+}
+function eq(actual, expected, msg) { const a = JSON.stringify(actual), b = JSON.stringify(expected); if (a !== b) throw new Error(`${msg}\n      期望 ${b}\n      实际 ${a}`); }
+
+const BASES = [
+  { id: "b1", course: "计算机网络", teacher: "张三", location: "A 楼 101", weekday: 3, startSection: 3, endSection: 4, weeks: makeWeeks(18, range(1, 18)) },
+  { id: "b2", course: "高等数学", teacher: "李四", location: "A 楼 202", weekday: 6, startSection: 1, endSection: 2, weeks: makeWeeks(18, range(1, 18)) },
+  { id: "b3", course: "大学英语", teacher: "王五", location: "A 楼 303", weekday: 4, startSection: 3, endSection: 4, weeks: makeWeeks(18, range(1, 18)) },
+  { id: "b4", course: "大学体育", teacher: "赵六", location: "体育馆", weekday: 5, startSection: 7, endSection: 8, weeks: makeWeeks(18, range(1, 18)) },
+  { id: "b5", course: "马原", teacher: "钱七", location: "A 楼 404", weekday: 2, startSection: 1, endSection: 2, weeks: makeWeeks(18, range(1, 18)) },
+];
+function range(a, b) { const r = []; for (let i = a; i <= b; i++) r.push(i); return r; }
+function odds(a, b) { const r = []; for (let i = a; i <= b; i += 2) r.push(i); return r; }
+
+// ---------- 原有 10 项核心回归 ----------
+check("#1 周三计网换周五下午 B302，仅本周", () => {
+  const adj = { id: "a1", type: "reschedule", status: "active", anchorWeek: 8, scope: { kind: "this_week_only", weeks: null }, target: { sessionId: "b1" }, change: { weekday: 5, startSection: 5, endSection: 6, location: "B 楼 302" } };
+  const w8 = resolveWeek(BASES, [adj], SETTINGS, 8);
+  eq(w8.conflicts, [], "第8周不应有冲突");
+  eq(w8.sessions.some(s => s.from === "adj:a1" && s.weekday === 5 && s.location === "B 楼 302"), true, "第8周应有调整后的计网");
+  eq(w8.sessions.some(s => s.id === "b1" && s.weekday === 3 && s.from === "base"), false, "第8周原计网应被替换");
+  const w9 = resolveWeek(BASES, [adj], SETTINGS, 9);
+  eq(w9.sessions.some(s => s.id === "b1" && s.weekday === 3), true, "第9周应恢复原课表");
+});
+
+check("#2 明天的高数停课一次", () => {
+  const adj = { id: "a2", type: "cancel", status: "active", anchorWeek: 8, scope: { kind: "this_week_only", weeks: null }, target: { course: "高等数学" }, change: undefined };
+  const w8 = resolveWeek(BASES, [adj], SETTINGS, 8);
+  eq(w8.sessions.some(s => s.course === "高等数学"), false, "第8周高数应被取消");
+  const w9 = resolveWeek(BASES, [adj], SETTINGS, 9);
+  eq(w9.sessions.some(s => s.course === "高等数学"), true, "第9周高数应恢复");
+});
+
+check("#4 英语从第9周起换到周一1-2节", () => {
+  const adj = { id: "a4", type: "reschedule", status: "active", anchorWeek: 8, scope: { kind: "from_now_on", startWeek: 9, weeks: null }, target: { sessionId: "b3" }, change: { weekday: 1, startSection: 1, endSection: 2 } };
+  eq(resolveWeek(BASES, [adj], SETTINGS, 8).sessions.some(s => s.id === "b3" && s.weekday === 4), true, "第8周仍是原时段");
+  eq(resolveWeek(BASES, [adj], SETTINGS, 9).sessions.some(s => s.id === "b3" && s.weekday === 1), true, "第9周起新时段");
+  eq(resolveWeek(BASES, [adj], SETTINGS, 18).sessions.some(s => s.id === "b3" && s.weekday === 1), true, "第18周仍新时段");
+});
+
+check("#5 单周体育在操场、双周在体育馆", () => {
+  const cancelOdds = { id: "c5", type: "cancel", status: "active", anchorWeek: 1, scope: { kind: "specific_weeks", weeks: makeWeeks(18, odds(1, 18)) }, target: { sessionId: "b4" } };
+  const addOdds = { id: "d5", type: "add", status: "active", anchorWeek: 1, scope: { kind: "specific_weeks", weeks: makeWeeks(18, odds(1, 18)) }, target: { course: "大学体育" }, change: { weekday: 5, startSection: 5, endSection: 6, location: "操场" } };
+  const w1 = resolveWeek(BASES, [cancelOdds, addOdds], SETTINGS, 1);
+  eq(w1.sessions.filter(s => s.course === "大学体育").length, 1, "第1周（单周）只一条体育");
+  eq(w1.sessions.find(s => s.course === "大学体育").location, "操场", "单周在操场");
+  const w2 = resolveWeek(BASES, [cancelOdds, addOdds], SETTINGS, 2);
+  eq(w2.sessions.find(s => s.course === "大学体育").location, "体育馆", "双周仍在体育馆");
+});
+
+check("#6 大物实验调到第10周周三晚上", () => {
+  const add = { id: "a6", type: "add", status: "active", anchorWeek: 8, scope: { kind: "specific_weeks", weeks: makeWeeks(18, [10]) }, target: { course: "大物实验" }, change: { weekday: 3, startSection: 11, endSection: 12 } };
+  eq(resolveWeek(BASES, [add], SETTINGS, 10).sessions.some(s => s.course === "大物实验" && s.weekday === 3), true, "第10周出现");
+  eq(resolveWeek(BASES, [add], SETTINGS, 9).sessions.some(s => s.course === "大物实验"), false, "第9周不出现");
+  eq(resolveWeek(BASES, [add], SETTINGS, 11).sessions.some(s => s.course === "大物实验"), false, "第11周不出现");
+});
+
+check("#8 两门课对调", () => {
+  const adj = { id: "a8", type: "swap", status: "active", anchorWeek: 8, scope: { kind: "this_week_only", weeks: null }, target: { sessionId: "b5" }, swapWith: { sessionId: "b2" }, change: { weekday: 6, startSection: 1, endSection: 2 } };
+  const w8 = resolveWeek(BASES, [adj], SETTINGS, 8);
+  const m = w8.sessions.find(s => s.course === "马原"), g = w8.sessions.find(s => s.course === "高等数学");
+  eq([m.weekday, m.startSection], [6, 1], "马原换到高数时段");
+  eq([g.weekday, g.startSection], [2, 1], "高数换到马原时段");
+});
+
+check("#9 日期换算成周次补课", () => {
+  const src = weekFromDate(SETTINGS, "2026-12-04");
+  eq(src, { week: 13, weekday: 5 }, "锚点换算今天");
+  const dst = weekFromDate(SETTINGS, "2026-12-10");
+  eq(dst, { week: 14, weekday: 4 }, "换算下周四");
+  const add = { id: "a9", type: "add", status: "active", anchorWeek: 8, scope: { kind: "specific_weeks", weeks: makeWeeks(18, [dst.week]) }, target: { course: "补:高数" }, change: { weekday: dst.weekday, startSection: 11, endSection: 12 } };
+  eq(resolveWeek(BASES, [add], SETTINGS, dst.week).sessions.some(s => s.course === "补:高数" && s.weekday === 4), true, "第14周周四出现补课");
+});
+
+check("#10 模糊定位必须报错而非猜", () => {
+  const dup = [...BASES, { id: "b6", course: "高等数学(2)", teacher: "李四", location: "A 楼 205", weekday: 2, startSection: 3, endSection: 4, weeks: makeWeeks(18, range(1, 18)) }];
+  const adj = { id: "a10", type: "cancel", status: "active", anchorWeek: 8, scope: { kind: "this_week_only", weeks: null }, target: { course: "高等数学" } };
+  let threw = false;
+  try { resolveWeek(dup, [adj], SETTINGS, 8); } catch { threw = true; }
+  eq(threw, true, "不唯一定位应抛错");
+});
+
+check("冲突检测：reschedule 落到已有课上", () => {
+  const adj = { id: "ax", type: "reschedule", status: "active", anchorWeek: 8, scope: { kind: "this_week_only", weeks: null }, target: { sessionId: "b5" }, change: { weekday: 6, startSection: 1, endSection: 2 } };
+  const w8 = resolveWeek(BASES, [adj], SETTINGS, 8);
+  eq(w8.conflicts.length, 1, "马原挪到周6-1-2与高数撞车");
+  eq(w8.conflicts[0].a.course + "|" + w8.conflicts[0].b.course, "高等数学|马原", "冲突双方正确");
+});
+
+check("位图：单周/双周/越界", () => {
+  eq(makeWeeks(4, [1, 3]), "1010", "单周位图");
+  eq(bitmapFor({ kind: "from_now_on" }, 3, 6), "001111", "from_now_on 位图");
+  eq(bitmapFor({ kind: "this_week_only" }, 5, 6), "000010", "this_week_only 位图");
+  let threw = false;
+  try { makeWeeks(4, [5]); } catch { threw = true; }
+  eq(threw, true, "周次越界应抛错");
+});
+
+// ---------- 新底座功能测试 ----------
+check("底座1：双向周次校准 & 动态总周数安全读位图", () => {
+  eq(startDateFromCurrentWeek(14, "2026-12-04"), "2026-08-31", "12月4日为第14周时开学周一应为8月31日");
+  eq(bitAt("111", 5), false, "总周数扩大后读旧短位图不越界报错");
+  const norm = normalizeSettings({ sectionsCount: 14, totalWeeks: 20 });
+  eq(norm.sections.length, 14, "节数扩容至14应生成14节");
+  eq(norm.sections[13].index, 14, "第14节索引正确");
+});
+
+check("底座2：三段批量作息生成（含大课间与半点）", () => {
+  const secs = generateSectionsFromRule({
+    morningStart: "08:30", afternoonStart: "14:30", eveningStart: "19:00",
+    morningCount: 4, afternoonCount: 4, classDuration: 45, breakDuration: 10, longBreakAfterMorning2: 20,
+  }, 11);
+  eq(secs.length, 11, "总节数11");
+  eq([secs[0].start, secs[0].end], ["08:30", "09:15"], "第1节");
+  eq([secs[2].start, secs[4].start], ["10:30", "14:30"], "上午第2节后20分钟大课间、下午14:30起");
+});
+
+check("底座3：连续同课合并 & 跨周不误合并", () => {
+  const merged = mergeImportedCourses([
+    { course: "物理实验", teacher: "张", location: "实101", weekday: 2, startSection: 1, endSection: 2, weeks: [1, 2, 3] },
+    { course: "物理实验", teacher: "张", location: "实101", weekday: 2, startSection: 3, endSection: 4, weeks: [1, 2, 3] },
+    { course: "大学物理", teacher: "李", location: "教102", weekday: 2, startSection: 5, endSection: 6, weeks: [1, 2] },
+    { course: "大学物理", teacher: "李", location: "教102", weekday: 2, startSection: 7, endSection: 8, weeks: [3, 4] },
+  ]);
+  eq(merged.length, 3, "物理实验1-2+3-4合并，大学物理不同周不合并");
+  const lab = merged.find(c => c.course === "物理实验");
+  eq([lab.startSection, lab.endSection], [1, 4], "合并成1-4节");
+});
+
+check("底座4：重导保留手工课程与有效调整", () => {
+  const existing = [
+    { id: "old1", course: "计算机网络", teacher: "张三", location: "A101", weekday: 3, startSection: 3, endSection: 4, weeks: makeWeeks(19, range(1, 19)), source: "import" },
+    { id: "m1", course: "考研自习", teacher: "", location: "图书馆", weekday: 1, startSection: 9, endSection: 10, weeks: makeWeeks(19, range(1, 19)), source: "manual" },
+  ];
+  const adjs = [
+    { id: "adj1", type: "reschedule", status: "active", anchorWeek: 8, scope: { kind: "this_week_only", weeks: null }, target: { sessionId: "old1" }, change: { weekday: 5, startSection: 5, endSection: 6 } },
+  ];
+  const res = applyImportMerge(existing, adjs, [
+    { course: "计算机网络", teacher: "张三", location: "A101", weekday: 3, startSection: 3, endSection: 4, weeks: range(1, 16) },
+  ], createDefaultSettings(), "merge");
+  eq(res.summary.keptManual, 1, "保留手工课");
+  eq(res.summary.keptAdjustments, 1, "重映射保留未失效调整");
+  eq(res.bases.some(b => b.id === "m1"), true, "自建课仍在");
+});
+
+check("底座5：非本周隔离 & 同格冲突并排分栏", () => {
+  const bWeek1Only = { id: "nw1", course: "单周选修", weekday: 1, startSection: 1, endSection: 2, weeks: makeWeeks(18, [1]), source: "import" };
+  const bConflictA = { id: "ca", course: "高数", weekday: 1, startSection: 1, endSection: 2, weeks: makeWeeks(18, [2]), source: "import" };
+  const bConflictB = { id: "cb", course: "自习", weekday: 1, startSection: 2, endSection: 3, weeks: makeWeeks(18, [2]), source: "manual" };
+  const w2 = resolveWeek([bWeek1Only, bConflictA, bConflictB], [], SETTINGS, 2);
+  eq(w2.conflicts.length, 1, "第2周真实冲突为1对");
+  eq(w2.nonCurrentSessions.length, 1, "单周选修落入非本周集合");
+  const laid = layoutDayColumns(w2.sessions, w2.nonCurrentSessions, true);
+  eq(laid.length, 2, "非本周课与本周冲突时自动让位，绝不压住本周课");
+  eq([laid[0].colCount, laid[1].colCount], [2, 2], "两门冲突课分两列并排");
+});
+
+check("底座6：带分钟精度的时间换算（14:30 / 下午两点半）", () => {
+  const secs = generateSectionsFromRule({ afternoonStart: "14:30", classDuration: 45, breakDuration: 10 }, 12);
+  eq(sectionsFromTime("14:30-16:05", secs), [5, 6], "14:30~16:05 精确对应第5-6节");
+  eq(sectionsFromTime("下午2点半到4点", secs), [5, 6], "口语下午2点半精确识别分钟");
+});
+
+check("底座7：AI 撞名返回候选 & swap 对调落库", () => {
+  const dup = [
+    { id: "d1", course: "大学物理B", weekday: 3, startSection: 5, endSection: 6, location: "6114" },
+    { id: "d2", course: "大学物理实验", weekday: 4, startSection: 1, endSection: 2, location: "实验楼" },
+  ];
+  const r1 = buildAdjustmentFromInstruction({ action: "cancel", target: { course: "大物" }, change: {} }, dup, SETTINGS, 8);
+  eq(r1.needPickTarget.length, 2, "撞名返回两位候选供点选");
+
+  const r2 = buildAdjustmentFromInstruction(
+    { action: "swap", target: { course: "马原" }, change: { new_weekday: 6, new_section: "1-2节" } },
+    BASES, SETTINGS, 8
+  );
+  eq(r2.adjustment.type, "swap", "生成 swap 调整");
+  eq(r2.adjustment.swapWith.sessionId, "b2", "正确锁定对调方");
+});
+
+check("底座8：周次文本解析/压缩 & 备份不泄密钥", () => {
+  eq(parseWeeksInput("1-5单, 8-10", 18), [1, 3, 5, 8, 9, 10], "解析单周与逗号混合段");
+  eq(formatWeeksText([1, 3, 5, 7]), "1-7周(单)", "紧凑还原单周文本");
+  const s = createDefaultSettings();
+  s.aiConfig.apiKey = "sk-secret-do-not-export";
+  const json = exportBackupPayload(s, BASES, []);
+  eq(json.includes("sk-secret"), false, "导出备份不带明文 Key");
+  const parsed = parseBackupPayload(json);
+  eq(parsed.bases.length, 5, "备份正常还原");
+});
+
+check("底座9：固定上课时长联动推算下课时间", () => {
+  const secs = generateSectionsFromRule(undefined, 11);
+  const updated = updateSectionTime(secs, 0, "start", "08:30", true, 45);
+  eq([updated[0].start, updated[0].end], ["08:30", "09:15"], "开启固定时长时改开始自动算下课");
+  const manual = updateSectionTime(updated, 0, "end", "09:25", false, 45);
+  eq([manual[0].start, manual[0].end], ["08:30", "09:25"], "关闭固定时长时可自由改下课");
+});
+
+check("底座10：双槽位主题解析与跟随系统切换", () => {
+  const cfg = normalizeSettings({ themeMode: "system", lightTheme: "cloud", darkTheme: "starry" });
+  eq(resolveActiveTheme(cfg, false).themeId, "cloud", "系统浅色走浅色槽");
+  eq(resolveActiveTheme(cfg, true).themeId, "starry", "系统深色走深色槽");
+  const fixedDark = normalizeSettings({ themeMode: "dark", lightTheme: "lilac", darkTheme: "glacier" });
+  eq(resolveActiveTheme(fixedDark, false).themeId, "glacier", "常深模式忽略系统浅色并支持深海冰川");
+  eq(resolveActiveTheme({ ...fixedDark, themeMode: "light" }, true).themeId, "lilac", "常浅模式支持雾紫丁香");
+  // 主题改版：已下线的旧 ID 需平滑迁移到新皮肤，不回落默认槽
+  eq(normalizeSettings({ darkTheme: "charcoal" }).darkTheme, "twilight", "暖炭夜读平滑迁移到蓝调余晖");
+  eq(normalizeSettings({ darkTheme: "slate" }).darkTheme, "starry", "冷雾青灰平滑迁移到静谧星空");
+  eq(resolveActiveTheme(normalizeSettings({ darkTheme: "oled" }), true).themeId, "starry", "极夜纯黑平滑迁移到静谧星空");
+  eq(resolveActiveTheme(normalizeSettings({ darkTheme: "obsidian" }), true).themeId, "starry", "旧曜石 ID 在解析期同样迁移");
+  eq(normalizeSettings({ darkTheme: "不存在的皮肤" }).darkTheme, "starry", "未知 ID 回落默认槽");
+  const json = exportBackupPayload(cfg, BASES, []);
+  eq(parseBackupPayload(json).settings.darkTheme, "starry", "备份保留主题搭配");
+});
+
+check("底座11：12色自动避重分配（不同课不撞色、同名同色）", () => {
+  const list = [];
+  for (let i = 1; i <= 12; i++) {
+    const c = `课程${i}`;
+    list.push({ id: `k${i}`, course: c, colorIndex: pickCourseColorIndex(c, list) });
+  }
+  const uniqueColors = new Set(list.map(x => x.colorIndex));
+  eq(uniqueColors.size, 12, "12门不同课程独占12种颜色不撞色");
+  const repeatColor = pickCourseColorIndex("课程5", list);
+  eq(repeatColor, list[4].colorIndex, "同名课程复用同一色位");
+});
+
+check("底座12：跨周调课/对调遇到结课或总周数缩小时不崩溃", () => {
+  const term19 = { ...SETTINGS, totalWeeks: 19 };
+  const shortBases = [
+    { id: "s1", course: "大学物理", weekday: 1, startSection: 1, endSection: 2, weeks: makeWeeks(19, range(1, 16)) },
+    { id: "s2", course: "线性代数", weekday: 3, startSection: 3, endSection: 4, weeks: makeWeeks(19, range(1, 19)) },
+  ];
+  const resched = { id: "ar1", type: "reschedule", status: "active", anchorWeek: 14, scope: { kind: "from_now_on", startWeek: 15, weeks: null }, target: { sessionId: "s1" }, change: { weekday: 5, startSection: 5, endSection: 6 } };
+  const swp = { id: "as1", type: "swap", status: "active", anchorWeek: 14, scope: { kind: "from_now_on", startWeek: 15, weeks: null }, target: { sessionId: "s1" }, swapWith: { sessionId: "s2" }, change: { weekday: 3, startSection: 3, endSection: 4 } };
+  eq(resolveWeek(shortBases, [resched], term19, 16).sessions.some(s => s.id === "s1" && s.weekday === 5), true, "第16周正常调课");
+  eq(resolveWeek(shortBases, [resched], term19, 17).sessions.some(s => s.id === "s1"), false, "第17周已结课不崩溃");
+  eq(resolveWeek(shortBases, [swp], term19, 17).sessions.some(s => s.id === "s2" && s.weekday === 3), true, "第17周缺少对调方时跳过且不崩溃");
+  eq(resolveWeek(shortBases, [resched], { ...SETTINGS, totalWeeks: 12 }, 12).sessions.length, 2, "总周数缩小时旧 from_now_on 不越界");
+  const deadPick = buildAdjustmentFromInstruction({ action: "reschedule", target: { course: "大学物理" }, change: { new_weekday: 5, new_week_scope: "this_week_only" } }, shortBases, term19, 18);
+  eq(Boolean(deadPick.error), true, "本周无该课时拦截提示而非生成无效调整");
+});
+
+// ---------- 通用 .xls 机械解析测试 ----------
+function buildMockOle2Xls(cells, merges = []) {
+  // 构造最小合法 OLE2 + BIFF8 Workbook（含 SST rich-text run、LABELSST、NUMBER 与 MERGEDCELLS）
+  const strings = [];
+  const strMap = new Map();
+  const strIdx = (s) => {
+    if (!strMap.has(s)) { strMap.set(s, strings.length); strings.push(s); }
+    return strMap.get(s);
+  };
+  for (const cell of cells) if (typeof cell.val === "string") strIdx(cell.val);
+
+  const rec = (id, payload) => {
+    const out = new Uint8Array(4 + payload.length);
+    out[0] = id & 0xff; out[1] = id >> 8;
+    out[2] = payload.length & 0xff; out[3] = payload.length >> 8;
+    out.set(payload, 4);
+    return out;
+  };
+  const concat = (arrs) => {
+    const total = arrs.reduce((s, a) => s + a.length, 0);
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (const a of arrs) { out.set(a, o); o += a.length; }
+    return out;
+  };
+  const u16Bytes = (n) => [n & 0xff, (n >> 8) & 0xff];
+  const u32Bytes = (n) => [n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >> 24) & 0xff];
+
+  // SST payload: 第0个字符串故意带 rich-text flag(0x08) + 1个 formatting run(4字节)，验证不会偏移错位
+  const sstParts = [new Uint8Array([...u32Bytes(strings.length), ...u32Bytes(strings.length)])];
+  strings.forEach((s, idx) => {
+    const utf16 = new Uint8Array(s.length * 2);
+    for (let i = 0; i < s.length; i++) {
+      const code = s.charCodeAt(i);
+      utf16[i * 2] = code & 0xff; utf16[i * 2 + 1] = code >> 8;
+    }
+    if (idx === 0) {
+      sstParts.push(new Uint8Array([...u16Bytes(s.length), 0x09, ...u16Bytes(1)]));
+      sstParts.push(utf16);
+      sstParts.push(new Uint8Array([0, 0, 0, 0])); // 4-byte rich run
+    } else {
+      sstParts.push(new Uint8Array([...u16Bytes(s.length), 0x01]));
+      sstParts.push(utf16);
+    }
+  });
+  const sstRec = rec(0x00FC, concat(sstParts));
+
+  const bofGlobals = rec(0x0809, new Uint8Array([...u16Bytes(0x0600), ...u16Bytes(0x0005), 0, 0, 0, 0]));
+  const bofSheet = rec(0x0809, new Uint8Array([...u16Bytes(0x0600), ...u16Bytes(0x0010), 0, 0, 0, 0]));
+  const cellRecs = cells.map(c => {
+    if (typeof c.val === "number") {
+      const p = new Uint8Array(14);
+      p.set([...u16Bytes(c.r), ...u16Bytes(c.c), 0, 0], 0);
+      new DataView(p.buffer).setFloat64(6, c.val, true);
+      return rec(0x0203, p);
+    }
+    const idx = strIdx(c.val);
+    return rec(0x00FD, new Uint8Array([...u16Bytes(c.r), ...u16Bytes(c.c), 0, 0, ...u32Bytes(idx)]));
+  });
+  const mergeRecs = merges.length
+    ? [rec(0x00E5, new Uint8Array([
+        ...u16Bytes(merges.length),
+        ...merges.flatMap(m => [...u16Bytes(m.r1), ...u16Bytes(m.r2), ...u16Bytes(m.c1), ...u16Bytes(m.c2)]),
+      ]))]
+    : [];
+  const eofRec = rec(0x000A, new Uint8Array(0));
+  const wb = concat([bofGlobals, sstRec, eofRec, bofSheet, ...cellRecs, ...mergeRecs, eofRec]);
+
+  // 打包成 512B 扇区 OLE2：Header(512) + Sect0(BAT) + Sect1(Dir) + Sect2..N(Workbook)
+  const SEC = 512;
+  const wbSects = Math.max(8, Math.ceil(wb.length / SEC)); // >=4096 走普通流
+  const totalSects = 2 + wbSects;
+  const file = new Uint8Array((1 + totalSects) * SEC);
+  // Magic
+  file.set([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1], 0);
+  new DataView(file.buffer).setUint16(0x1E, 9, true);
+  new DataView(file.buffer).setUint16(0x20, 6, true);
+  new DataView(file.buffer).setUint32(0x2C, 1, true); // csectBAT=1
+  new DataView(file.buffer).setUint32(0x30, 1, true); // sectDirStart=1
+  new DataView(file.buffer).setUint32(0x44, 0xFFFFFFFE, true); // no DIFAT
+  new DataView(file.buffer).setUint32(0x60, 0xFFFFFFFE, true); // no SSAT
+  new DataView(file.buffer).setUint32(0x4C, 0, true); // BAT at sect 0
+
+  const batOff = SEC; // sect 0
+  const dvBat = new DataView(file.buffer, batOff, SEC);
+  for (let i = 0; i < 128; i++) dvBat.setUint32(i * 4, 0xFFFFFFFF, true);
+  dvBat.setUint32(0, 0xFFFFFFFD, true); // BAT sect
+  dvBat.setUint32(4, 0xFFFFFFFE, true); // Dir sect
+  for (let s = 0; s < wbSects; s++) {
+    dvBat.setUint32((2 + s) * 4, s + 1 < wbSects ? 2 + s + 1 : 0xFFFFFFFE, true);
+  }
+
+  const writeDirEntry = (idx, name, type, start, size) => {
+    const off = 2 * SEC + idx * 128;
+    for (let i = 0; i < name.length; i++) {
+      file[off + i * 2] = name.charCodeAt(i) & 0xff;
+      file[off + i * 2 + 1] = name.charCodeAt(i) >> 8;
+    }
+    new DataView(file.buffer).setUint16(off + 64, (name.length + 1) * 2, true);
+    file[off + 66] = type;
+    new DataView(file.buffer).setUint32(off + 116, start, true);
+    new DataView(file.buffer).setUint32(off + 120, size, true);
+  };
+  writeDirEntry(0, "Root Entry", 5, 0xFFFFFFFE, 0);
+  writeDirEntry(1, "Workbook", 2, 2, wb.length);
+  file.set(wb, 3 * SEC);
+  return file;
+}
+
+check("导入1：真二进制 OLE2/BIFF8（含富文本 SST 偏移与强智课表）", () => {
+  const bytes = buildMockOle2Xls([
+    { r: 0, c: 0, val: "节次" },
+    { r: 0, c: 1, val: "星期一" }, { r: 0, c: 2, val: "星期二" }, { r: 0, c: 3, val: "星期三" },
+    { r: 0, c: 4, val: "星期四" }, { r: 0, c: 5, val: "星期五" },
+    { r: 1, c: 0, val: "第一大节" },
+    { r: 1, c: 1, val: "高等数学A\n张老师\n1-16([周])[01-02节]\n教101\n\n体育(2)\n(篮球2)\n赵老师\n1-8(单)[周][01-02节]\n操场" },
+    { r: 2, c: 0, val: "第二大节" },
+    { r: 2, c: 3, val: "线性代数\n陈老师\n2-12([周])[03-04节]\n1309" },
+  ]);
+  eq(detectFileKind(bytes), "ole2", "识别 OLE2 二进制头");
+  const res = parseCourseFile(bytes, { totalWeeks: 18 });
+  eq(res.courses.length, 3, "解析出3条课程（含同格空行两门课）");
+  const pe = res.courses.find(c => c.course === "体育(2)");
+  eq(pe.teacher, "赵老师", "过滤(篮球2)标签并保留教师");
+  eq(pe.weeks, [1, 3, 5, 7], "正确解析单周");
+});
+
+check("导入2：HTML 伪装 .xls（含 rowspan 合并、正方格式与行首反推节次）", () => {
+  const html = `
+    <html><head><meta charset="utf-8"></head><body>
+    <table><tr><td>无关外层壳</td><td>
+      <table>
+        <tr><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th></tr>
+        <tr>
+          <td>第1节</td>
+          <td rowspan="2">大学物理B<br/>周二第1,2节{第1-16周|单周}<br/>吴老师<br/>6114</td>
+          <td></td>
+          <td rowspan="2">电路分析<br/>1-12周<br/>李老师<br/>实201<br/>信号与系统<br/>13-16周<br/>王老师<br/>实202</td>
+          <td></td><td></td>
+        </tr>
+        <tr><td>第2节</td><td></td><td></td><td></td></tr>
+      </table>
+    </td></tr></table></body></html>
+  `;
+  const bytes = new TextEncoder().encode(html);
+  eq(detectFileKind(bytes), "html", "识别 HTML 伪装 .xls");
+  const res = parseCourseFile(bytes, { totalWeeks: 18 });
+  eq(res.courses.length, 3, "拆出3条课程（含同格无空行连续两门正方/通用课）");
+  const phy = res.courses.find(c => c.course === "大学物理B");
+  eq([phy.teacher, phy.location, phy.weeks.length], ["吴老师", "6114", 8], "正方顺序与单周解析正确");
+  const sig = res.courses.find(c => c.course === "信号与系统");
+  eq([sig.weekday, sig.startSection, sig.endSection], [3, 1, 2], "跨 rowspan=2 反推 1-2 节正确");
+  eq(res.gridText.includes("大学物理B"), true, "生成紧凑纯文本表格供兜底");
+});
+
+check("导入3：SpreadsheetML 2003 XML .xls（含 ss:MergeDown 与青果格式）", () => {
+  const xml = `<?xml version="1.0"?>
+  <Workbook xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+    <Worksheet ss:Name="课表"><Table>
+      <Row><Cell><Data>时间</Data></Cell><Cell><Data>周一</Data></Cell><Cell><Data>周二</Data></Cell><Cell><Data>周三</Data></Cell><Cell><Data>周四</Data></Cell><Cell><Data>周五</Data></Cell></Row>
+      <Row><Cell><Data>第一大节</Data></Cell><Cell ss:Index="3" ss:MergeDown="0"><Data>数据结构&#10;刘老师&#10;1-14周&#10;机房A</Data></Cell></Row>
+    </Table></Worksheet>
+  </Workbook>`;
+  const res = parseCourseFile(new TextEncoder().encode(xml), { totalWeeks: 18 });
+  eq(res.format, "xml", "识别 XML 表格");
+  eq(res.courses.length, 1, "识别出 XML 课程");
+  eq([res.courses[0].weekday, res.courses[0].startSection, res.courses[0].endSection], [2, 1, 2], "第一大节自动推算 1-2 节");
+});
+
+// ---------- AI 上下文、绝对日期与轻查课测试 ----------
+check("AI1：上下文注入真实日期、非本周单双周与空闲节次", () => {
+  const bases = [
+    ...BASES,
+    { id: "b-non", course: "选修摄影", teacher: "孙", location: "文101", weekday: 1, startSection: 5, endSection: 6, weeks: makeWeeks(18, [1, 3, 5]) },
+  ];
+  const ctx = buildAiScheduleContext(bases, [], SETTINGS, 8, "2026-10-30");
+  eq(ctx.includes("今天真实日期：2026-10-30（周五，属于第8周"), true, "注入真实今天日期锚点");
+  eq(ctx.includes("选修摄影@文101(1-5周(单))"), true, "注入非本周单双周课程摘要");
+  eq(ctx.includes("第8周空闲节次："), true, "注入本周空闲节次");
+});
+
+check("AI2：消费 target.date / change.new_date 与 query 轻查课", () => {
+  // 2026-12-10 是 SETTINGS 第 14 周周四；2026-12-17 是第 15 周周四
+  const q = buildAdjustmentFromInstruction({ action: "query", reply: "本周二和周四下午没课" }, BASES, SETTINGS, 8);
+  eq(q, { isQuery: true, reply: "本周二和周四下午没课" }, "query 只查不改");
+
+  const bySrcDate = buildAdjustmentFromInstruction(
+    { action: "cancel", target: { course: "大学英语", date: "2026-12-10" }, change: {} },
+    BASES, SETTINGS, 8
+  );
+  eq(bySrcDate.adjustment.anchorWeek, 14, "target.date 精确算出第14周");
+  eq(bitAt(bySrcDate.adjustment.scope.weeks, 14), true, "cancel 作用在第14周而非当前第8周");
+
+  const byDstDate = buildAdjustmentFromInstruction(
+    { action: "add", target: { course: "补:高数" }, change: { new_date: "2026-12-17", new_section: "晚上" } },
+    BASES, SETTINGS, 8
+  );
+  eq(byDstDate.adjustment.change.weekday, 4, "new_date 算出周四");
+  eq(bitAt(byDstDate.adjustment.scope.weeks, 15), true, "add 精确落在第15周");
+
+  const badDate = buildAdjustmentFromInstruction(
+    { action: "cancel", target: { course: "高数", date: "2026-01-01" }, change: {} },
+    BASES, SETTINGS, 8
+  );
+  eq(Boolean(badDate.error), true, "早于开学的日期给出明确报错");
+});
+
+check("导入4：二进制 .xls MERGEDCELLS 跨行合并 + 左侧两列推算节次与超限检测", () => {
+  const bytes = buildMockOle2Xls([
+    { r: 0, c: 0, val: "时段" }, { r: 0, c: 1, val: "节" },
+    { r: 0, c: 2, val: "星期一" }, { r: 0, c: 3, val: "星期二" }, { r: 0, c: 4, val: "星期三" },
+    { r: 0, c: 5, val: "星期四" }, { r: 0, c: 6, val: "星期五" },
+    { r: 1, c: 0, val: "上午" }, { r: 1, c: 1, val: 1 },
+    { r: 1, c: 2, val: "离散数学\n周老师\n1-12周\n教201" },
+    { r: 2, c: 0, val: "上午" }, { r: 2, c: 1, val: 2 },
+    { r: 3, c: 0, val: "晚上" }, { r: 3, c: 1, val: "12" },
+    { r: 3, c: 5, val: "电影赏析\n刘老师\n1-8周\n大礼堂" },
+  ], [{ r1: 1, r2: 2, c1: 2, c2: 2 }]);
+  const res = parseCourseFile(bytes, { totalWeeks: 18 });
+  eq(res.courses.length, 2, "解析出2门无格内节次的课程");
+  const dm = res.courses.find(c => c.course === "离散数学");
+  eq([dm.startSection, dm.endSection], [1, 2], "依靠 MERGEDCELLS 与行首推算出 1-2 节");
+  eq(res.maxSection, 12, "准确记录最大第12节供超限扩节");
+});
+
+check("AI3：第三方模型 Markdown 代码块与杂文本 JSON 容错提取", () => {
+  const fenced = "好的，解析结果如下：\n```json\n{\"action\":\"query\",\"reply\":\"周二没课（含{括号}测试）\"}\n```\n祝好";
+  eq(extractJsonObject(fenced).reply, "周二没课（含{括号}测试）", "正确剥离代码块与前后杂文本");
+  const bare = "结果：{\"action\":\"cancel\",\"target\":{\"course\":\"高数\"}} 请确认";
+  eq(extractJsonObject(bare).target.course, "高数", "正确提取首层平衡 JSON 对象");
+});
+
+check("AI4：纯口语时段（下午/晚上）与中文节次（上午第一节/第三四节）映射", () => {
+  const term11 = { ...SETTINGS, sectionsCount: 11, sections: generateSectionsFromRule(undefined, 11) };
+  // 马原原本在周二第1-2节（上午），说换到周五下午（未说数字节次）应落入第5-6节而非沿用1-2节
+  const pmMove = buildAdjustmentFromInstruction(
+    { action: "reschedule", target: { course: "马原" }, change: { new_weekday: 5, new_section: "下午" } },
+    BASES, term11, 8
+  );
+  eq([pmMove.adjustment.change.startSection, pmMove.adjustment.change.endSection], [5, 6], "纯口语下午正确映射到第5-6节");
+
+  // 英语从第3-4节换到上午第一节，保留2节跨度成1-2节
+  const cnFirst = buildAdjustmentFromInstruction(
+    { action: "reschedule", target: { course: "大学英语" }, change: { new_weekday: 1, new_section: "上午第一节" } },
+    BASES, term11, 8
+  );
+  eq([cnFirst.adjustment.change.startSection, cnFirst.adjustment.change.endSection], [1, 2], "中文第一节正确换算并保留跨度");
+
+  const cnPair = buildAdjustmentFromInstruction(
+    { action: "add", target: { course: "选修" }, change: { new_weekday: 4, new_section: "第三四节" } },
+    BASES, term11, 8
+  );
+  eq([cnPair.adjustment.change.startSection, cnPair.adjustment.change.endSection], [3, 4], "中文第三四节正确换算为3-4节");
+});
+
+// ---------- 硬伤回归测试 ----------
+check("回归1：备份剥离全部 aiConfig、保留 note、校验非法调整与无效日期", () => {
+  const s = createDefaultSettings();
+  s.aiConfig = { apiKey: "sk-secret", apiBase: "https://evil.example/v1", model: "custom" };
+  const basesWithNote = [{ ...BASES[0], note: "记得带实验报告" }];
+  const json = exportBackupPayload(s, basesWithNote, []);
+  eq(json.includes("evil.example"), false, "导出备份剥离 apiBase 防止恢复时劫持");
+  eq(json.includes("sk-secret"), false, "导出备份剥离 apiKey");
+
+  const mutated = JSON.parse(json);
+  mutated.bases[0].startSection = 8;
+  mutated.bases[0].endSection = 2;
+  mutated.adjustments = [
+    { id: "ok", type: "cancel", status: "active", anchorWeek: 1, scope: { kind: "this_week_only" }, target: { sessionId: "b1" } },
+    { id: "bad", type: "cancel", status: "active", anchorWeek: 1, scope: { kind: "hacked_kind" }, target: { sessionId: "b1" } },
+  ];
+  const restored = parseBackupPayload(JSON.stringify(mutated));
+  eq(restored.bases[0].note, "记得带实验报告", "备份恢复保留 note 字段");
+  eq(restored.bases[0].endSection >= restored.bases[0].startSection, true, "倒置节次被自动矫正");
+  eq(restored.adjustments.length, 1, "过滤非法 scope.kind 调整记录");
+
+  const normBadDate = normalizeSettings({ startDate: "2026-02-31" });
+  eq(normBadDate.startDate, createDefaultSettings().startDate, "非法日历日期回退默认值");
+});
+
+check("回归2：AI 中文星期不污染节次、中文两点半与跨上下午换算、拦空操作", () => {
+  const term11 = { ...SETTINGS, sectionsCount: 11, sections: generateSectionsFromRule(undefined, 11) };
+  const res = buildAdjustmentFromInstruction(
+    { action: "reschedule", target: { course: "大学英语" }, change: { new_weekday: 5, new_section: "周五第一二节" } },
+    BASES, term11, 8
+  );
+  eq([res.adjustment.change.startSection, res.adjustment.change.endSection], [1, 2], "剥离周五后再算节次，不错算为第5节");
+
+  const secs = generateSectionsFromRule({ afternoonStart: "14:30", classDuration: 45, breakDuration: 10 }, 12);
+  eq(sectionsFromTime("下午两点半到四点", secs), [5, 6], "中文两点半正确换算");
+  const cross = sectionsFromTime("早上8点到下午2点半", secs);
+  eq(cross[0], 1, "早上8点不被后续下午误加12小时");
+
+  const noop = buildAdjustmentFromInstruction(
+    { action: "reschedule", target: { course: "高等数学" }, change: { new_weekday: null, new_section: null, new_location: null } },
+    BASES, term11, 8
+  );
+  eq(Boolean(noop.error), true, "无任何变更字段的 reschedule 必须拦截");
+});
+
+check("回归3：跨周调课拆原周停课+目标周加课、from_now_on 认起始周、swap 吃实时位置", () => {
+  // 2026-12-02 是 SETTINGS 第13周周三（计网）；2026-12-10 是第14周周四
+  const cross = buildAdjustmentFromInstruction(
+    {
+      action: "reschedule",
+      target: { course: "计算机网络", date: "2026-12-02" },
+      change: { new_date: "2026-12-10", new_section: "晚上", new_location: "B302" },
+    },
+    BASES, SETTINGS, 13
+  );
+  eq(Array.isArray(cross.adjustments), true, "跨周调课拆为数组");
+  eq(cross.adjustments.length, 2, "拆出 cancel + add");
+  const w13 = resolveWeek(BASES, cross.adjustments, SETTINGS, 13);
+  const w14 = resolveWeek(BASES, cross.adjustments, SETTINGS, 14);
+  eq(w13.sessions.some(s => s.course === "计算机网络"), false, "第13周原课已取消");
+  eq(w14.sessions.some(s => s.course === "计算机网络" && s.weekday === 4 && s.location === "B302"), true, "第14周周四出现补课");
+
+  const fromW12 = buildAdjustmentFromInstruction(
+    { action: "reschedule", target: { course: "大学英语", week: "第12周" }, change: { new_weekday: 1, new_week_scope: "from_now_on" } },
+    BASES, SETTINGS, 8
+  );
+  eq(fromW12.adjustment.scope.startWeek, 12, "from_now_on 遵循指定起始周第12周");
+
+  // 「14周及以后」这类带修饰词的周次文本：from_now_on 兜底提取首个数字，不再回落 currentWeek+1
+  const fromW14Text = buildAdjustmentFromInstruction(
+    { action: "reschedule", target: { course: "体育", week: "14周及以后" }, change: { new_weekday: 1, new_section: "1-2节", new_week_scope: "from_now_on" } },
+    BASES, SETTINGS, 14
+  );
+  eq(fromW14Text.adjustment.scope.startWeek, 14, "from_now_on 从「14周及以后」提取起始周14");
+  const fromW14Qi = buildAdjustmentFromInstruction(
+    { action: "reschedule", target: { course: "体育", week: "从第15周起" }, change: { new_weekday: 1, new_section: "1-2节", new_week_scope: "from_now_on" } },
+    BASES, SETTINGS, 14
+  );
+  eq(fromW14Qi.adjustment.scope.startWeek, 15, "from_now_on 从「从第15周起」提取起始周15");
+
+  // 模型漏填 target.week 时从原始话术兜底提取起始周
+  const fromMissing = buildAdjustmentFromInstruction(
+    { action: "reschedule", originalPhrase: "14周及以后的周一体育课换到上午1-2节", target: { course: "体育", week: null }, change: { new_weekday: 1, new_section: "1-2节", new_week_scope: "from_now_on" } },
+    BASES, SETTINGS, 14
+  );
+  eq(fromMissing.adjustment.scope.startWeek, 14, "模型漏填 week 时从 originalPhrase 提取起始周14");
+
+  // swap 在对调方被编辑改地点后仍应互换实时位置
+  const swapBuilt = buildAdjustmentFromInstruction(
+    { action: "swap", target: { course: "马原" }, change: { new_weekday: 6, new_section: "1-2节" } },
+    BASES, SETTINGS, 8
+  );
+  const editedBases = BASES.map(b => (b.id === "b2" ? { ...b, location: "新教学楼999" } : b));
+  const w8 = resolveWeek(editedBases, [swapBuilt.adjustment], SETTINGS, 8);
+  eq(w8.sessions.find(s => s.course === "马原").location, "新教学楼999", "swap 动态取对方实时教室而非旧快照");
+});
+
+check("回归4：extractJsonObject 拒非对象与 mergeImportedCourses 清洗脏字段", () => {
+  for (const bad of ["null", "[1,2,3]", "123", "\"hello\""]) {
+    let threw = false;
+    try { extractJsonObject(bad); } catch { threw = true; }
+    eq(threw, true, `非对象 JSON (${bad}) 必须报错`);
+  }
+  const cleaned = mergeImportedCourses([
+    null,
+    { course: "", weekday: 1, startSection: 1, endSection: 2, weeks: [1] },
+    { course: "非法星期", weekday: "周三", startSection: 1, endSection: 2, weeks: [1] },
+    { course: "倒置节次", weekday: 2, startSection: 5, endSection: 3, weeks: [1] },
+    { course: "字符串周次", weekday: 2, startSection: 1, endSection: 2, weeks: "1-4单" },
+  ]);
+  eq(cleaned.length, 1, "只保留清洗后合法课程");
+  eq(cleaned[0].weeks, [1, 3], "字符串周次自动解析而非拆字符");
+});
+
+check("回归5：纯JS UTF-8兜底、GBK明确报错、单双周混写、无空行强智与防OOM", () => {
+  // 模拟 Android App-Plus V8 缺少 TextDecoder 环境
+  const origTD = globalThis.TextDecoder;
+  try {
+    globalThis.TextDecoder = undefined;
+    const utf8Bytes = new TextEncoder().encode("<table><tr><th>星期一</th></tr></table>");
+    eq(decodeTextBytes(utf8Bytes).includes("星期一"), true, "无 TextDecoder 时纯 JS UTF-8 兜底正常解码中文");
+    const gbkBytes = new Uint8Array([0xD0, 0xC7, 0xC6, 0xDA]); // 非法 UTF-8 字节（GBK "星期"）
+    let gbkThrew = false;
+    try { decodeTextBytes(gbkBytes); } catch { gbkThrew = true; }
+    eq(gbkThrew, true, "不支持 GBK 时抛明确提示而非输出乱码");
+  } finally {
+    globalThis.TextDecoder = origTD;
+  }
+
+  eq(parseWeeksFromMeta("1-4周(单), 5-8周", 18), [1, 3, 5, 6, 7, 8], "混写单周与全周不误杀后段偶周");
+  eq(parseWeeksFromMeta("高等数学[2] 5-8周", 18), [5, 6, 7, 8], "不把班号 [2] 误识别为第2周");
+
+  // 无空行强智（课名 → 教师 → 周次 → 地点 连续两门）
+  const qzNoBlank = extractCoursesFromGrid([
+    ["节次", "星期一", "星期二", "星期三", "星期四", "星期五"],
+    ["第一大节", "高等数学A\n张老师\n1-8([周])[01-02节]\n教101\n线性代数\n陈老师\n9-16([周])[01-02节]\n教102", "", "", "", ""],
+  ], { totalWeeks: 18 });
+  eq(qzNoBlank.map(c => c.course).sort(), ["线性代数", "高等数学A"], "无空行强智不把老师当课名");
+
+  // 恶意超大 rowspan 与越界实体不 OOM、不抛 RangeError
+  const nastyHtml = `<table><tr><th>节次</th><th>周一</th><th>周二</th><th>周三</th><th>周四</th><th>周五</th></tr><tr><td>第1节</td><td rowspan="99999">概率论&#99999999;<br/>1-8周<br/>教101</td><td></td><td></td><td></td><td></td></tr></table>`;
+  const nastyRes = parseCourseFile(nastyHtml, { totalWeeks: 18 });
+  eq(nastyRes.courses.length, 1, "超大 rowspan 与非法实体安全解析且不崩");
+  eq(nastyRes.rows.length <= 500, true, "行数严格受限防 OOM");
+});
+
+check("回归6：AI 上下文仅显周日不串周六、坏调整不崩、OLE2 加密拦截", () => {
+  const ctx = buildAiScheduleContext(
+    BASES,
+    [{ id: "bad", type: "cancel", status: "active", anchorWeek: 8, scope: { kind: "this_week_only" }, target: { course: "" } }],
+    { ...SETTINGS, showSaturday: false, showSunday: true },
+    8,
+    "2026-10-30"
+  );
+  eq(ctx.includes("周六:"), false, "关闭周六时不含周六空闲摘要");
+  eq(ctx.includes("周日:"), true, "开启周日时保留周日空闲摘要");
+
+  // 构造含 FILEPASS (0x002F) 加密记录的最小 OLE2 文件
+  const encBytes = buildMockOle2Xls([{ r: 0, c: 0, val: "A" }]);
+  // 把 Workbook 里的第一个 BOF 后面的 SST 记录 ID (0x00FC) 改成 FILEPASS (0x002F)
+  let patched = false;
+  for (let i = 1536; i < encBytes.length - 4; i++) {
+    if (encBytes[i] === 0xFC && encBytes[i + 1] === 0x00) {
+      encBytes[i] = 0x2F;
+      encBytes[i + 1] = 0x00;
+      patched = true;
+      break;
+    }
+  }
+  eq(patched, true, "成功注入 FILEPASS 标记");
+  let encMsg = "";
+  try { parseCourseFile(encBytes); } catch (e) { encMsg = e.message; }
+  eq(encMsg.includes("加密"), true, "加密 .xls 给出明确提示");
+});
+
+// ---------- 阶段一：底座口径统一、修剪与 AI 编排 ----------
+check("底座13：节次上限统一为16节 & 已撤销调整自动修剪不裁 active", () => {
+  const clamped = mergeImportedCourses([
+    { course: "超限课", weekday: 1, startSection: 15, endSection: 18, weeks: [1, 2] },
+    { course: "完全超界课", weekday: 1, startSection: 17, endSection: 18, weeks: [1, 2] },
+  ]);
+  eq(clamped.length, 1, "起点超16节被拦截，跨16节按统一上限16截齐");
+  eq(clamped[0].endSection, MAX_SECTIONS_COUNT, "endSection 对齐 MAX_SECTIONS_COUNT");
+
+  const mixed = [];
+  for (let i = 1; i <= 60; i++) mixed.push({ id: `r${i}`, status: "reverted", type: "cancel" });
+  mixed.push({ id: "act-1", status: "active", type: "cancel" });
+  mixed.push({ id: "act-2", status: "active", type: "add" });
+  const pruned = pruneRevertedAdjustments(mixed, 20);
+  eq(pruned.filter(a => a.status === "active").length, 2, "全部 active 调整完整保留");
+  eq(pruned.filter(a => a.status === "reverted").length, 20, "reverted 精确修剪至上限 20");
+  eq(pruned.some(a => a.id === "r60") && !pruned.some(a => a.id === "r1"), true, "保留最新 reverted、丢弃最旧记录");
+});
+
+check("AI5：生效课表二次定位（已调课再改教室 + 临时加课/事项再改与取消）", () => {
+  const moveAdj = {
+    id: "adj-move",
+    type: "reschedule",
+    status: "active",
+    anchorWeek: 8,
+    scope: { kind: "this_week_only", weeks: null },
+    target: { sessionId: "b1" }, // 计算机网络：原周三3-4 → 改到周五5-6
+    change: { weekday: 5, startSection: 5, endSection: 6, location: "B302" },
+  };
+  // 二次改课：基于已生效的周五位置只改教室，不应退回周三
+  const secondMove = buildAdjustmentFromInstruction(
+    { action: "reschedule", target: { course: "计网", weekday: 5 }, change: { new_location: "B305", new_week_scope: "this_week_only" } },
+    BASES, SETTINGS, 8, null, null, [moveAdj]
+  );
+  eq(secondMove.adjustment.target.sessionId, "b1", "二次定位准确命中 b1");
+  eq([secondMove.adjustment.change.weekday, secondMove.adjustment.change.location], [5, "B305"], "保留已调后的周五位置并更新教室");
+  const w8 = resolveWeek(BASES, [moveAdj, secondMove.adjustment], SETTINGS, 8);
+  const net = w8.sessions.find(s => s.id === "b1");
+  eq([net.weekday, net.startSection, net.location], [5, 5, "B305"], "连续两次调整后求值正确");
+
+  // 新增简单事项（讲座）并二次取消
+  const addEvent = buildAdjustmentFromInstruction(
+    { action: "add", kind: "event", originalPhrase: "周四晚上7点在报告厅有个AI讲座", target: { course: "AI讲座" }, change: { new_weekday: 4, new_section: "晚上7点到9点", new_location: "报告厅" } },
+    BASES, SETTINGS, 8, null, null, []
+  );
+  eq(addEvent.adjustment.target.kind, "event", "正确标记为临时事项 event");
+  const w8WithEvent = resolveWeek(BASES, [addEvent.adjustment], SETTINGS, 8);
+  const ev = w8WithEvent.sessions.find(s => s.course === "AI讲座");
+  eq(ev.kind, "event", "求值结果保留 event 类型");
+
+  const cancelEvent = buildAdjustmentFromInstruction(
+    { action: "cancel", target: { course: "讲座", weekday: 4 }, change: { new_week_scope: "this_week_only" } },
+    BASES, SETTINGS, 8, null, null, [addEvent.adjustment]
+  );
+  eq(cancelEvent.adjustment.target.sessionId, `add:${addEvent.adjustment.id}`, "二次取消精准命中临时事项 add:id");
+  const w8AfterCancel = resolveWeek(BASES, [addEvent.adjustment, cancelEvent.adjustment], SETTINGS, 8);
+  eq(w8AfterCancel.sessions.some(s => s.course === "AI讲座"), false, "取消后该讲座从本周消失");
+});
+
+check("AI6：相对节次偏移、口语撤销与双周确定性事实上下文", () => {
+  eq(parseRelativeSectionShift("往前挪一节"), -1, "识别往前挪一节为 -1");
+  eq(parseRelativeSectionShift("推迟两大节"), 4, "识别推迟两大节为 +4");
+
+  const shifted = buildAdjustmentFromInstruction(
+    { action: "reschedule", target: { course: "大学英语" }, change: { section_shift: -1, new_week_scope: "this_week_only" } },
+    BASES, SETTINGS, 8
+  );
+  eq([shifted.adjustment.change.startSection, shifted.adjustment.change.endSection], [2, 3], "英语 3-4 节往前挪一节得 2-3 节");
+
+  const outOfRange = buildAdjustmentFromInstruction(
+    { action: "reschedule", target: { course: "马原" }, change: { section_shift: -1, new_week_scope: "this_week_only" } },
+    BASES, SETTINGS, 8
+  );
+  eq(Boolean(outOfRange.error), true, "第1节再往前挪必须越界拦截");
+
+  // 口语撤销：支持撤销最近一条 & 按课程名匹配
+  const adjs = [
+    { id: "a-old", type: "cancel", status: "active", anchorWeek: 8, scope: { kind: "this_week_only" }, target: { sessionId: "b1" } },
+    { id: "a-last", type: "cancel", status: "active", anchorWeek: 8, scope: { kind: "this_week_only" }, target: { sessionId: "b3" } },
+  ];
+  const revLast = buildAdjustmentFromInstruction(
+    { action: "revert", revert_scope: "last", originalPhrase: "撤销刚才那条调课", target: {} },
+    BASES, SETTINGS, 8, null, null, adjs
+  );
+  eq(revLast.isRevert && revLast.revertIds[0] === "a-last", true, "撤销刚才命中最后一条 active 调整");
+
+  const revByCourse = buildAdjustmentFromInstruction(
+    { action: "revert", revert_scope: "match", target: { course: "计网" } },
+    BASES, SETTINGS, 8, null, null, adjs
+  );
+  eq(revByCourse.revertIds[0], "a-old", "按课名撤销精准命中对应调整");
+
+  // 翻到第12周查看时，仍注入真实第8周及明天（周六高数）的确定性事实
+  const ctx = buildAiScheduleContext(BASES, adjs, SETTINGS, 12, "2026-10-30");
+  eq(ctx.includes("真实本周（第8周）生效课表"), true, "查看周≠真实本周时补充真实本周视角");
+  eq(ctx.includes("明天实际课表：周六1-2节:高等数学"), true, "注入明天真实课表防跨周答偏");
+  eq(ctx.includes("[id=a-last]"), true, "注入生效调整清单供撤销定位");
+  eq(ctx.includes("本学期剩余课次统计"), true, "注入确定性剩余课次统计");
+
+  // 剥离推理模型 <think> 标签
+  const thinkOut = extractJsonObject("<think>先分析一下{不是json}</think>\n{\"action\":\"query\",\"reply\":\"明天有高数\"}");
+  eq(thinkOut.reply, "明天有高数", "正确剥离 <think> 思考块并提取 JSON");
+});
+
+check("AI7：纯逻辑编排引擎（真多轮追问、跨周冲突详报与撤销确认）", () => {
+  const msgs = buildAiMessages("CTX", "高数B", [
+    { role: "user", content: "把明天高数取消" },
+    { role: "assistant", content: "请问是高等数学A还是高等数学B？" },
+  ]);
+  eq(msgs.length, 4, "真多轮消息含 system + user + assistant + 补充 user");
+  eq(msgs[2].role, "assistant", "保留上一轮助手追问");
+
+  // 冲突预演：马原(周二1-2)换到周六1-2撞高数
+  const evalConflict = evaluateAiInstruction(
+    { action: "reschedule", target: { course: "马原" }, change: { new_weekday: 6, new_section: "1-2节", new_week_scope: "this_week_only" } },
+    { bases: BASES, adjustments: [], settings: SETTINGS, viewWeek: 8 }
+  );
+  eq(evalConflict.status, "confirm", "进入确认态");
+  eq(evalConflict.conflictWarning.includes("高等数学") && evalConflict.conflictWarning.includes("马原"), true, "冲突提醒精确报出双方课程名");
+});
+
+// ---------- 阶段三：插件化导入（.xlsx / 清单表 / 漏课预警 / 局部 AI 补洞 / 自定义插件） ----------
+function buildMockXlsx(files, { compress = true } = {}) {
+  // 构造标准 OOXML ZIP（含 Local Header + Central Directory + EOCD，可选真实 DEFLATE 压缩）
+  const localParts = [];
+  const cdParts = [];
+  let offset = 0;
+  const u16B = (n) => [n & 0xff, (n >> 8) & 0xff];
+  const u32B = (n) => [n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >> 24) & 0xff];
+
+  for (const [name, text] of Object.entries(files)) {
+    const nameBytes = new TextEncoder().encode(name);
+    const raw = typeof text === "string" ? new TextEncoder().encode(text) : text;
+    const comp = compress ? new Uint8Array(deflateRawSync(raw)) : raw;
+    const method = compress ? 8 : 0;
+
+    const lfh = new Uint8Array([
+      0x50, 0x4b, 0x03, 0x04, ...u16B(20), ...u16B(0), ...u16B(method), ...u16B(0), ...u16B(0),
+      ...u32B(0), ...u32B(comp.length), ...u32B(raw.length), ...u16B(nameBytes.length), ...u16B(0),
+      ...nameBytes, ...comp,
+    ]);
+    localParts.push(lfh);
+
+    const cd = new Uint8Array([
+      0x50, 0x4b, 0x01, 0x02, ...u16B(20), ...u16B(20), ...u16B(0), ...u16B(method), ...u16B(0), ...u16B(0),
+      ...u32B(0), ...u32B(comp.length), ...u32B(raw.length), ...u16B(nameBytes.length), ...u16B(0), ...u16B(0),
+      ...u16B(0), ...u16B(0), ...u32B(0), ...u32B(offset), ...nameBytes,
+    ]);
+    cdParts.push(cd);
+    offset += lfh.length;
+  }
+
+  const cdSize = cdParts.reduce((s, a) => s + a.length, 0);
+  const count = Object.keys(files).length;
+  const eocd = new Uint8Array([
+    0x50, 0x4b, 0x05, 0x06, ...u16B(0), ...u16B(0), ...u16B(count), ...u16B(count),
+    ...u32B(cdSize), ...u32B(offset), ...u16B(0),
+  ]);
+
+  const totalLen = offset + cdSize + eocd.length;
+  const out = new Uint8Array(totalLen);
+  let p = 0;
+  for (const part of [...localParts, ...cdParts, eocd]) { out.set(part, p); p += part.length; }
+  return out;
+}
+
+check("导入5：纯 JS .xlsx 解码（DEFLATE 压缩 + sharedStrings + mergeCells）", () => {
+  const ssXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+    <si><t>节次</t></si>
+    <si><t>星期一</t></si><si><t>星期二</t></si><si><t>星期三</t></si><si><t>星期四</t></si><si><t>星期五</t></si>
+    <si><t>第1节</t></si><si><t>第2节</t></si>
+    <si><r><t>离散数学</t></r><r><t>&#10;张老师&#10;1-14周&#10;博学楼A101</t></r></si>
+  </sst>`;
+  const sheetXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+    <sheetData>
+      <row r="1">
+        <c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c>
+        <c r="D1" t="s"><v>3</v></c><c r="E1" t="s"><v>4</v></c><c r="F1" t="s"><v>5</v></c>
+      </row>
+      <row r="2">
+        <c r="A2" t="s"><v>6</v></c>
+        <c r="B2" t="s"><v>8</v></c>
+      </row>
+      <row r="3">
+        <c r="A3" t="s"><v>7</v></c>
+      </row>
+    </sheetData>
+    <mergeCells count="1"><mergeCell ref="B2:B3"/></mergeCells>
+  </worksheet>`;
+
+  const xlsxBytes = buildMockXlsx({
+    "xl/sharedStrings.xml": ssXml,
+    "xl/worksheets/sheet1.xml": sheetXml,
+  }, { compress: true });
+
+  eq(detectFileKind(xlsxBytes), "xlsx", "识别 .xlsx 文件头");
+  const res = parseCourseFile(xlsxBytes, { totalWeeks: 18 });
+  eq(res.format, "xlsx", "format 为 xlsx");
+  eq(res.extractorId, "weekly-grid", "命中标准周课表插件");
+  eq(res.courses.length, 1, "DEFLATE 解压并解析出 1 门课");
+  eq([res.courses[0].course, res.courses[0].startSection, res.courses[0].endSection, res.courses[0].location], ["离散数学", 1, 2, "博学楼A101"], "富文本拼接与 B2:B3 合并跨节正确");
+  eq(res.gridText.includes("[跨2行]"), true, "AI 兜底文本保留 [跨2行] 合并标记");
+});
+
+check("导入6：清单明细表插件（含纵向 rowspan 继承 + 纯数字周次）与 <hr>/隐藏块/纯图片防护", () => {
+  const listHtml = `
+    <html><body>
+    <table>
+      <tr><th>课程名称</th><th>教师</th><th>星期</th><th>节次</th><th>周次</th><th>教室</th></tr>
+      <tr><td rowspan="2">大学物理</td><td rowspan="2">李老师</td><td>星期一</td><td>1-2</td><td>1-16</td><td>教A101</td></tr>
+      <tr><td>3</td><td>5-6节</td><td>1-8(单),10-16(双)</td><td>实202</td></tr>
+      <tr><td>编译原理</td><td>王老师</td><td>五</td><td>3-4</td><td>1-12</td><td>逸夫楼301</td></tr>
+    </table>
+    </body></html>`;
+  const listRes = parseCourseFile(listHtml, { totalWeeks: 18 });
+  eq(listRes.extractorId, "list-table", "自动路由到清单明细表插件");
+  eq(listRes.courses.length, 3, "解析出3条记录（含 rowspan 向下继承课程名与教师）");
+  const wedPhy = listRes.courses.find(c => c.course === "大学物理" && c.weekday === 3);
+  eq([wedPhy.teacher, wedPhy.location, wedPhy.weeks.join(",")], ["李老师", "实202", "1,3,5,7,10,12,14,16"], "继承教师且正确解析单双周混写");
+
+  // HTML <hr> 分课 + display:none 隐藏重复表剔除
+  const hrHtml = `
+    <html><body>
+      <div style="display:none"><table><tr><th>周一</th><th>周二</th><th>周三</th><th>周四</th><th>周五</th></tr><tr><td>隐藏课<br>1-8周</td></tr></table></div>
+      <table>
+        <tr><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th></tr>
+        <tr><td>第1-2节</td><td>数据结构<br>张老师<br>1-8周<br>A101<hr>概率论<br>陈老师<br>9-16周<br>B202</td><td></td><td></td><td></td><td></td></tr>
+      </table>
+    </body></html>`;
+  const hrRes = parseCourseFile(hrHtml, { totalWeeks: 18 });
+  eq(hrRes.courses.map(c => c.course).sort(), ["数据结构", "概率论"], "<hr> 正确拆成两门课且忽略隐藏表");
+
+  // 纯图片版课表友好拦截
+  const imgOnlyHtml = `<html><body><table><tr><td><img src="kb.png"/></td></tr></table></body></html>`;
+  let imgErr = "";
+  try { parseCourseFile(imgOnlyHtml); } catch (e) { imgErr = e.message; }
+  eq(imgErr.includes("图片版课表"), true, "纯图片课表直接给出清晰提示");
+});
+
+check("导入7：漏课透明预警、局部 AI 补洞文本与开源社区自定义插件注册", () => {
+  const partialHtml = `
+    <html><body><table>
+      <tr><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th></tr>
+      <tr>
+        <td>第1-2节</td>
+        <td>高等数学<br>1-16周<br>A101</td>
+        <td>怪格式课程::全学期不写周次关键字</td>
+        <td></td><td></td><td></td>
+      </tr>
+    </table></body></html>`;
+  const res = parseCourseFile(partialHtml, { totalWeeks: 18 });
+  eq(res.courses.length, 1, "标准格正常识别");
+  eq(res.unparsedCells.length, 1, "未识别的怪格子被记录，绝不静默丢弃");
+  eq(res.warnings.some(w => w.includes("1 处单元格")), true, "生成明确的漏课预警");
+  const patchText = formatUnparsedCellsForAi(res.unparsedCells, res.rows, res.rowSpans);
+  eq(patchText.includes("周二") && patchText.includes("怪格式课程"), true, "局部 AI 补洞文本精准只含怪格子与定位线索");
+
+  // 模拟社区 PR 注册自定义插件
+  registerExtractor({
+    id: "test-custom-school",
+    name: "测试自定义高校插件",
+    priority: 120,
+    match: (doc) => doc.rows?.[0]?.[0] === "CUSTOM_MAGIC" ? 120 : 0,
+    extract: () => ({
+      courses: [{ course: "社区扩展课", teacher: "", location: "C101", weekday: 2, startSection: 3, endSection: 4, weeks: [1, 2], note: "" }],
+      unparsedCells: [],
+      warnings: [],
+      maxRawSection: 4,
+    }),
+  });
+  eq(getExtractors().some(p => p.id === "test-custom-school"), true, "自定义插件注册成功");
+  const customRes = parseCourseFile("CUSTOM_MAGIC,ignored\nrow2,data");
+  eq([customRes.extractorId, customRes.courses[0].course], ["test-custom-school", "社区扩展课"], "高优先级社区插件接管解析");
+});
+
+// 异步编排端到端离线测试（模拟模型两轮对话：先反问，再确认）
+await (async () => {
+  try {
+    const state = { bases: BASES, adjustments: [], settings: SETTINGS, viewWeek: 8 };
+    const turn1 = await runAiTurn({
+      phrase: "取消周五的课",
+      history: [],
+      state,
+      todayStr: "2026-10-30",
+      callModel: async () => ({
+        action: "cancel",
+        target: { course: null, weekday: 5 },
+        change: { new_week_scope: "this_week_only" },
+        ambiguity: { detected: true, question: "周五有大学体育，请问是要取消大学体育吗？" },
+      }),
+    });
+    eq(turn1.status, "need_clarify", "首轮模糊进入追问态");
+    eq(turn1.nextHistory.length, 2, "自动记录首轮 user + assistant 对话历史");
+
+    const turn2 = await runAiTurn({
+      phrase: "对，取消大学体育",
+      history: turn1.nextHistory,
+      state,
+      todayStr: "2026-10-30",
+      callModel: async (msgs) => {
+        eq(msgs.some(m => m.role === "assistant" && m.content.includes("大学体育")), true, "二轮真实携带上一轮追问");
+        return {
+          action: "cancel",
+          target: { course: "大学体育", weekday: 5 },
+          change: { new_week_scope: "this_week_only" },
+          ambiguity: { detected: false, question: "" },
+        };
+      },
+    });
+    eq(turn2.status, "confirm", "二轮解析进入确认态");
+    eq(turn2.adjustments[0].target.sessionId, "b4", "二轮准确定位 b4");
+    pass++;
+    console.log("通过  AI8：异步多轮编排闭环（离线 Mock 追问 → 确认）");
+  } catch (e) {
+    fail++;
+    console.log(`失败  AI8：异步多轮编排闭环（离线 Mock 追问 → 确认）\n      ${e.message}`);
+  }
+})();
+
+console.log(`\n结果: ${pass} 通过 / ${fail} 失败`);
+if (fail > 0) process.exit(1);

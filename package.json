@@ -1,0 +1,33 @@
+{
+  "name": "cless",
+  "version": "0.1.0",
+  "description": "CLess — 课表本该如此 Less（零广告、本地优先、可自然语言调课的大学课表）",
+  "private": true,
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "node src/model.test.mjs",
+    "version:sync": "node scripts/sync-version.mjs",
+    "version:check": "node scripts/sync-version.mjs --check",
+    "icons:generate": "node scripts/generate-icons.mjs",
+    "build:h5": "npm --prefix app run build:h5",
+    "build:app": "npm --prefix app run build:app",
+    "build:site": "node scripts/build-site.mjs",
+    "preview:pwa": "node scripts/serve-pwa.mjs"
+  },
+  "keywords": [
+    "timetable",
+    "schedule",
+    "uni-app",
+    "pwa",
+    "ai"
+  ],
+  "author": "zhangxq0606-ctrl",
+  "license": "AGPL-3.0-only",
+  "type": "commonjs",
+  "devDependencies": {
+    "@dcloudio/uni-cli-shared": "^2.0.2-5030820261130001",
+    "vite": "^5.4.21"
+  }
+}
