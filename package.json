@@ -1,7 +1,7 @@
 {
   "name": "cless",
   "version": "0.1.0",
-  "description": "CLess — 课表本该如此 Less（零广告、本地优先、可自然语言调课的大学课表）",
+  "description": "课表本该如此 Less —— 零广告、AI 驱动的轻盈大学课表",
   "private": true,
   "directories": {
     "doc": "docs"

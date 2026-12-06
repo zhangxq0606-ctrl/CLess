@@ -4,7 +4,7 @@
 
 # CLess
 
-**课表本该如此 Less** — 零广告、本地优先、说一句话改课表的大学周视图课表
+**课表本该如此 Less** —— 零广告、AI 驱动的轻盈大学课表
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![CI](https://github.com/zhangxq0606-ctrl/CLess/actions/workflows/ci.yml/badge.svg)](https://github.com/zhangxq0606-ctrl/CLess/actions/workflows/ci.yml)

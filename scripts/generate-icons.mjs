@@ -162,15 +162,15 @@ mkdirSync(OUT_DIR, { recursive: true });
 copyFileSync(BRAND_SVG, join(PUBLIC_DIR, "favicon.svg"));
 
 const targets = [
-  { name: "apple-touch-icon.png", size: 180, ss: 4, scale: 0.96 },
-  { name: "icon-192.png", size: 192, ss: 4, scale: 0.96 },
-  { name: "icon-512.png", size: 512, ss: 2, scale: 0.96 },
-  { name: "icon-512-maskable.png", size: 512, ss: 2, scale: 0.80 },
-  { name: "icon-1024.png", size: 1024, ss: 2, scale: 0.96 },
+  { dir: OUT_DIR, name: "apple-touch-icon.png", size: 180, ss: 4, scale: 0.96 },
+  { dir: OUT_DIR, name: "icon-192.png", size: 192, ss: 4, scale: 0.96 },
+  { dir: OUT_DIR, name: "icon-512.png", size: 512, ss: 2, scale: 0.96 },
+  { dir: OUT_DIR, name: "icon-512-maskable.png", size: 512, ss: 2, scale: 0.80 },
+  { dir: OUT_DIR, name: "icon-1024.png", size: 1024, ss: 2, scale: 0.96 },
 ];
 
 for (const t of targets) {
   const png = renderRgbPng(t.size, t.ss, t.scale);
-  writeFileSync(join(OUT_DIR, t.name), png);
+  writeFileSync(join(t.dir, t.name), png);
   console.log(`generated ${t.name} (${t.size}x${t.size}, ${png.length} bytes)`);
 }
