@@ -124,7 +124,7 @@
     iosSteps.addEventListener("scroll", function () {
       var card = iosSteps.querySelector(".ios-step-card");
       if (!card) return;
-      var idx = Math.round(iosSteps.scrollLeft / (card.offsetWidth + 14));
+      var idx = Math.round(iosSteps.scrollLeft / (card.offsetWidth + 16));
       idx = Math.max(0, Math.min(iosDots.length - 1, idx));
       iosDots.forEach(function (d, i) { d.classList.toggle("is-on", i === idx); });
     }, { passive: true });

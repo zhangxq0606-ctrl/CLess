@@ -45,6 +45,15 @@ export function dismissHomeUpdatePill() {
 
 export const CHANGELOG_RELEASES = [
   {
+    version: "v0.1.1",
+    date: "2026-12-06",
+    items: [
+      { tag: "优化", text: "Android 原生冷启动升级为海盐薄荷静态品牌页并去掉加载转圈，移除二次前端开屏实现冷启秒进课表" },
+      { tag: "新增", text: "iPhone / 网页版「关于 CLess」新增「启动开屏动画」开关，默认开启且支持随时关闭" },
+      { tag: "优化", text: "全新默认浅色主题切换为「海盐薄荷」，精修 AI 改课确认与新增事项底部抽屉视觉层次" },
+    ],
+  },
+  {
     version: "v0.1.0",
     date: "2026-12-06",
     items: [

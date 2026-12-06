@@ -44,6 +44,9 @@
         opacity: 0;
         pointer-events: none;
       }
+      html.cb-no-splash #cless-boot-splash {
+        display: none !important;
+      }
       .cb-hero {
         display: flex;
         flex-direction: column;
@@ -144,6 +147,18 @@
         root.backgroundColor = t.bg;
         var m = document.querySelector('meta[name="theme-color"]');
         if (m) m.setAttribute('content', t.bg);
+        var hideSplash = false;
+        try { hideSplash = localStorage.getItem('kb_show_splash') === '0'; } catch (e) {}
+        if (hideSplash) {
+          document.documentElement.classList.add('cb-no-splash');
+          window.__clessBootAt = 0;
+          window.__clessBootActive = false;
+          window.__clessDismissBootSplash = function () {
+            var el = document.getElementById('cless-boot-splash');
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+          };
+          return;
+        }
         window.__clessBootAt = Date.now();
         window.__clessBootActive = true;
         window.__clessDismissBootSplash = function (immediate) {

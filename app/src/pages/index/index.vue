@@ -403,7 +403,6 @@
         v-else-if="mountedView === 'settings'"
         ref="settingsRef"
         @back="closeSubView"
-        @replaySplash="replaySplash"
       />
       <CourseEditorView
         v-else-if="mountedView === 'editor'"
@@ -415,7 +414,8 @@
       />
     </view>
 
-    <!-- CLess 自适应深浅开屏层（静态玻璃展台 + 两拍接力：从容写 C → 整体静显 → 纯淡出切入） -->
+    <!-- #ifndef APP-PLUS -->
+    <!-- CLess 网页版/iOS PWA 自适应深浅开屏层（静态玻璃展台 + 两拍接力，可在关于页关闭） -->
     <view
       v-if="splashMounted"
       :key="splashRunKey"
@@ -436,6 +436,7 @@
         </view>
       </view>
     </view>
+    <!-- #endif -->
   </view>
 </template>
 
@@ -529,10 +530,15 @@ const SPLASH_TIMING = {
   fadeMs: 420,  // 纯透明度柔化淡出，课表静止承接
 };
 const htmlBootActive = typeof window !== "undefined" && Boolean(window.__clessBootActive);
-const splashMounted = ref(!htmlBootActive);
+const splashMounted = ref(false);
 const splashLeaving = ref(false);
 const splashRunKey = ref(1);
-const gridReady = ref(false);
+// #ifdef APP-PLUS
+const gridReady = ref(true);
+// #endif
+// #ifndef APP-PLUS
+const gridReady = ref(settings.value.showSplash === false);
+// #endif
 const undoToast = ref(null);
 let splashHoldTimer = null;
 let splashOutTimer = null;
@@ -652,12 +658,11 @@ function startSplash(holdMs = SPLASH_TIMING.holdMs) {
   }, holdMs);
 }
 
-function replaySplash() {
-  startSplash(SPLASH_TIMING.holdMs);
-}
-
-// H5/PWA 若已有 HTML 0ms 原生首帧开屏接管，则不重复播放 Vue 开屏，按已播时长无缝淡出
-if (htmlBootActive) {
+// #ifndef APP-PLUS
+// 仅 H5 / iOS PWA 支持入场动画（默认开启，可在关于页关闭）；Android App 由原生静态品牌启动屏直入课表
+if (settings.value.showSplash === false) {
+  try { window.__clessDismissBootSplash && window.__clessDismissBootSplash(true); } catch {}
+} else if (htmlBootActive) {
   const elapsed = Date.now() - (Number(window.__clessBootAt) || Date.now());
   const remain = Math.max(0, SPLASH_TIMING.holdMs - elapsed);
   splashHoldTimer = setTimeout(() => {
@@ -669,10 +674,13 @@ if (htmlBootActive) {
 }
 
 // 首帧后立即在开屏背后挂载课表网格，避免抢占第 0 帧主线程
-gridMountTimer = setTimeout(() => {
-  gridReady.value = true;
-  gridMountTimer = null;
-}, 32);
+if (!gridReady.value) {
+  gridMountTimer = setTimeout(() => {
+    gridReady.value = true;
+    gridMountTimer = null;
+  }, 32);
+}
+// #endif
 
 // Android App 端延迟 3.2 秒静默检查更新（24 小时限频，失败静默）
 silentCheckAndroidUpdate(APP_VERSION);

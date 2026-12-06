@@ -112,8 +112,6 @@ function websiteTarget(rel) {
     { name: "data-rel=version", re: /(<span[^>]*data-rel="version"[^>]*>)v(\d+\.\d+\.\d+)(<\/span>)/g, repl: (_, a, _v, b) => `${a}v${version}${b}` },
     { name: "apkStaticHref", re: /(href="\/dl\/v)(\d+\.\d+\.\d+)(\/CLess_)(\d+\.\d+\.\d+)(\.apk")/g, repl: (_, a, _v1, b, _v2, c) => `${a}${version}${b}${version}${c}` },
     { name: "apkStaticDownload", re: /(download="CLess_)(\d+\.\d+\.\d+)(\.apk")/g, repl: (_, a, _v, b) => `${a}${version}${b}` },
-    { name: "apkMirrorHref", re: /(href="https:\/\/ghfast\.top\/https:\/\/github\.com\/zhangxq0606-ctrl\/CLess\/releases\/download\/v)(\d+\.\d+\.\d+)(\/CLess_)(\d+\.\d+\.\d+)(\.apk")/g, repl: (_, a, _v1, b, _v2, c) => `${a}${version}${b}${version}${c}` },
-    { name: "apkGithubHref", re: /(href="https:\/\/github\.com\/zhangxq0606-ctrl\/CLess\/releases\/download\/v)(\d+\.\d+\.\d+)(\/CLess_)(\d+\.\d+\.\d+)(\.apk")/g, repl: (_, a, _v1, b, _v2, c) => `${a}${version}${b}${version}${c}` },
   ];
 
   const found = new Set();

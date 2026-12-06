@@ -2,8 +2,8 @@
     "name" : "CLess",
     "appid" : "__UNI__1A33ECF",
     "description" : "课表本该如此 Less —— 零广告、AI 驱动的轻盈大学课表",
-    "versionName" : "0.1.0",
-    "versionCode" : "100",
+    "versionName" : "0.1.1",
+    "versionCode" : "101",
     "transformPx" : false,
     /* 5+App特有相关 */
     "app-plus" : {
@@ -12,7 +12,7 @@
         "compilerVersion" : 3,
         "splashscreen" : {
             "alwaysShowBeforeRender" : true,
-            "waiting" : true,
+            "waiting" : false,
             "autoclose" : true,
             "delay" : 0
         },
@@ -74,11 +74,11 @@
                 }
             },
             "splashscreen" : {
-                "androidStyle" : "common",
+                "androidStyle" : "default",
                 "android" : {
-                    "hdpi" : "",
-                    "xhdpi" : "",
-                    "xxhdpi" : ""
+                    "hdpi" : "unpackage/res/splash/hdpi.9.png",
+                    "xhdpi" : "unpackage/res/splash/xhdpi.9.png",
+                    "xxhdpi" : "unpackage/res/splash/xxhdpi.9.png"
                 }
             }
         }

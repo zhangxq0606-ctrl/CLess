@@ -20,7 +20,7 @@ const SETTINGS_KEY = "kb_settings";
 const BASE_KEY = "kb_bases";
 const ADJ_KEY = "kb_adjustments";
 
-export const APP_VERSION = "v0.1.0";
+export const APP_VERSION = "v0.1.1";
 export const WEEK_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
 // 单例响应式状态，跨页面（首页 / 导入 / 设置）自动同步
@@ -184,9 +184,19 @@ function writeStorage(key, val) {
   }
 }
 
+function syncBootSplashFlag(showSplash) {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem("kb_show_splash", showSplash === false ? "0" : "1");
+    }
+  } catch {}
+}
+
 function loadSettingsFromStorage() {
   const raw = readStorage(SETTINGS_KEY);
-  return normalizeSettings(raw);
+  const normalized = normalizeSettings(raw);
+  syncBootSplashFlag(normalized.showSplash);
+  return normalized;
 }
 
 function loadBasesFromStorage() {
@@ -225,6 +235,7 @@ export function useScheduleStore() {
   function updateSettings(patch) {
     const next = normalizeSettings({ ...settings.value, ...patch });
     writeStorage(SETTINGS_KEY, next);
+    syncBootSplashFlag(next.showSplash);
     settingsRef.value = next;
     return next;
   }

@@ -406,16 +406,20 @@
             </view>
             <text class="row-chev">›</text>
           </view>
-          <view class="sv-row tap-row" @click="openChangelogSheet">
+          <view class="sv-row tap-row" :class="{ nb: isAndroid }" @click="openChangelogSheet">
             <text class="row-title">更新日志</text>
             <text class="row-val">{{ APP_VERSION }}</text>
             <text class="row-chev">›</text>
           </view>
-          <view class="sv-row tap-row nb" @click="emit('replaySplash')">
-            <text class="row-title">重放开屏动画</text>
-            <text class="row-val">{{ currentThemeName }}</text>
-            <text class="row-chev">›</text>
+          <!-- #ifndef APP-PLUS -->
+          <view class="sv-row tap-row nb" @click="store.updateSettings({ showSplash: settings.showSplash === false })">
+            <view class="row-col">
+              <text class="row-title">启动开屏动画</text>
+              <text class="row-sub">打开网页版时展示品牌入场动效</text>
+            </view>
+            <view class="kb-switch" :class="{ on: settings.showSplash !== false }"><view class="kb-knob"></view></view>
           </view>
+          <!-- #endif -->
 
           <text class="sec-lbl">开源与支持</text>
           <view class="sv-row tap-row" @click="openExternalUrl(SITE_URL)">
@@ -684,7 +688,7 @@ const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"))
 const YEARS = Array.from({ length: 9 }, (_, i) => 2024 + i);
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
-const emit = defineEmits(["back", "replaySplash"]);
+const emit = defineEmits(["back"]);
 const store = useScheduleStore();
 const { settings, bases, adjustments, activeTheme, currentWeek } = store;
 

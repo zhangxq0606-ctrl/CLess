@@ -1043,5 +1043,11 @@ await (async () => {
   }
 })();
 
+check("底座14：开屏动画开关默认开启且支持显式关闭", () => {
+  eq(createDefaultSettings().showSplash, true, "默认开启网页版开屏动画");
+  eq(normalizeSettings({}).showSplash, true, "旧配置缺失字段时默认开启");
+  eq(normalizeSettings({ showSplash: false }).showSplash, false, "显式关闭后保持关闭");
+});
+
 console.log(`\n结果: ${pass} 通过 / ${fail} 失败`);
 if (fail > 0) process.exit(1);

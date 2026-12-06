@@ -1,6 +1,6 @@
 {
   "name": "cless",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "课表本该如此 Less —— 零广告、AI 驱动的轻盈大学课表",
   "private": true,
   "directories": {
@@ -11,10 +11,17 @@
     "version:sync": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check",
     "icons:generate": "node scripts/generate-icons.mjs",
+    "splash:generate": "node scripts/generate-splash.mjs",
     "build:h5": "npm --prefix app run build:h5",
     "build:app": "npm --prefix app run build:app",
     "build:site": "node scripts/build-site.mjs",
-    "preview:pwa": "node scripts/serve-pwa.mjs"
+    "preview:pwa": "node scripts/serve-pwa.mjs",
+    "release:prep": "node scripts/release.mjs prep",
+    "release:pack": "node scripts/release.mjs pack",
+    "release:stage-apk": "node scripts/release.mjs stage-apk",
+    "release:restore-key": "node scripts/release.mjs restore-key",
+    "release:deploy-web": "node scripts/release.mjs deploy-web",
+    "release:verify-live": "node scripts/release.mjs verify-live"
   },
   "keywords": [
     "timetable",
