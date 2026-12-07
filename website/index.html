@@ -174,18 +174,12 @@
       </div>
     </section>
 
-    <!-- 第 3 幕（终幕）：零负担定心 + 图标收束 + 极简上手 -->
-    <section class="section section-finale" id="get">
+    <!-- 第 3 幕（独立介绍屏）：零负担定心，独自成幕，不与下载混屏 -->
+    <section class="section section-less" id="less">
       <div class="container">
-        <div class="finale-top">
-          <div class="finale-app-ico" aria-hidden="true">
-            <svg viewBox="0 0 48 48" fill="none">
-              <path d="M35.15 13.96A15 15 0 1 0 35.15 34.04" stroke="#7CB3F8" stroke-width="4.4" stroke-linecap="round"/>
-              <rect x="30.2" y="20.2" width="7.6" height="7.6" rx="1.6" transform="rotate(45 34 24)" fill="#EBF4FF"/>
-            </svg>
-          </div>
-          <h2>装进手机，明天上课就用得上</h2>
-          <p class="section-lead">零广告、不折腾账号，不配 AI 也能离线完整用。</p>
+        <div class="sec-head sec-head-less">
+          <h2>只留课表，不添负担</h2>
+          <p class="section-lead">不用注册账号，也不逼你配 AI，打开就能看课。</p>
         </div>
 
         <ul class="less-facts">
@@ -195,7 +189,7 @@
             </span>
             <div class="less-text">
               <h3>零广告，打开即看</h3>
-              <p>没有开屏倒计时与信息流，点开就是课表。</p>
+              <p>没有开屏倒计时与信息流，点开就是今天几节什么课。</p>
             </div>
           </li>
 
@@ -205,7 +199,7 @@
             </span>
             <div class="less-text">
               <h3>表格导进来就能用</h3>
-              <p>支持 <code>.xls</code> / <code>.xlsx</code> 直导，异形格再由 AI 补齐。</p>
+              <p>支持 <code>.xls</code> / <code>.xlsx</code> 本地直导，异形表格再由 AI 补齐。</p>
             </div>
           </li>
 
@@ -215,12 +209,27 @@
             </span>
             <div class="less-text">
               <h3>不配 AI 也完整好用</h3>
-              <p>离线看课、手改与 12 套皮肤全可用，永久开源。</p>
+              <p>不填 Key 照样离线看课、手改与切换 12 套皮肤，永久开源。</p>
             </div>
           </li>
         </ul>
+      </div>
+    </section>
 
-        <div class="finale-action">
+    <!-- 第 4 幕（独立下载舞台 · Hard Stop）：磨砂玻璃实体容器，一屏只做下载 -->
+    <section class="section section-get" id="get">
+      <div class="container">
+        <div class="get-stage">
+          <div class="get-top">
+            <div class="finale-app-ico" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none">
+                <path d="M35.15 13.96A15 15 0 1 0 35.15 34.04" stroke="#7CB3F8" stroke-width="4.4" stroke-linecap="round"/>
+                <rect x="30.2" y="20.2" width="7.6" height="7.6" rx="1.6" transform="rotate(45 34 24)" fill="#EBF4FF"/>
+              </svg>
+            </div>
+            <h2>装进手机，明天上课就用得上</h2>
+          </div>
+
           <div class="os-switch-wrap">
             <div class="os-switch" role="tablist" aria-label="选择手机系统">
               <button type="button" class="os-tab is-active" id="tabAndroid" data-os="android" role="tab" aria-selected="true">Android</button>
@@ -412,15 +421,37 @@
 
   <footer class="footer">
     <div class="container">
-      <p class="colophon">
-        <span>CLess <span data-rel="version">v0.1.2</span></span>
+      <div class="footer-rule" aria-hidden="true"></div>
+      <div class="footer-main">
+        <div class="footer-brand">
+          <div class="footer-brand-row">
+            <span class="brand-mark is-sm" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none">
+                <path d="M35.15 13.96A15 15 0 1 0 35.15 34.04" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/>
+                <rect x="30.2" y="20.2" width="7.6" height="7.6" rx="1.6" transform="rotate(45 34 24)" fill="var(--brand-dia)"/>
+              </svg>
+            </span>
+            <span class="footer-name">CLess</span>
+            <span class="footer-status">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span><span data-rel="version">v0.1.2</span> 稳定发布</span>
+            </span>
+          </div>
+          <p class="footer-slogan">课表本该如此 Less · 轻量、纯本地、无广告</p>
+        </div>
+
+        <nav class="footer-nav" aria-label="页脚导航">
+          <a href="./app/">打开网页版</a>
+          <a href="https://github.com/zhangxq0606-ctrl/CLess/releases" target="_blank" rel="noopener noreferrer">更新记录</a>
+          <a href="https://github.com/zhangxq0606-ctrl/CLess/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
+        </nav>
+      </div>
+
+      <div class="footer-meta">
+        <span>GNU AGPL-3.0 开源软件</span>
         <span class="col-dot" aria-hidden="true">·</span>
-        <span>AGPL-3.0 开源</span>
-        <span class="col-dot" aria-hidden="true">·</span>
-        <a href="https://github.com/zhangxq0606-ctrl/CLess/releases" target="_blank" rel="noopener noreferrer">更新记录</a>
-        <span class="col-dot" aria-hidden="true">·</span>
-        <a href="https://github.com/zhangxq0606-ctrl/CLess/issues" target="_blank" rel="noopener noreferrer">反馈</a>
-      </p>
+        <a href="https://github.com/zhangxq0606-ctrl/CLess" target="_blank" rel="noopener noreferrer">GitHub 源码</a>
+      </div>
     </div>
   </footer>
 
