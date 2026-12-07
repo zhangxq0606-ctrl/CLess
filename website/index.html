@@ -38,7 +38,7 @@
   <a class="skip-link" href="#main">跳至正文</a>
 
   <header class="topbar" id="topbar">
-    <div class="container topbar-inner">
+    <div class="topbar-pill">
       <a class="brand" href="#top" aria-label="CLess 首页">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 48 48" fill="none">
@@ -63,7 +63,7 @@
             <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/>
             <path d="M9 18c-4.51 2-5-2-7-2"/>
           </svg>
-          <span>GitHub</span>
+          <span class="gh-label">GitHub</span>
         </a>
       </div>
     </div>
@@ -118,60 +118,105 @@
       </div>
     </section>
 
-    <!-- 第 2 幕：AI 原生能力（去盒子化 · 少字少层 · 纯悬浮真机焦点） -->
+    <!-- 第 2 幕：AI 一句话改课（3D 三拍滚动演进剧场） -->
     <section class="section section-ai" id="ai">
       <div class="container">
-        <div class="sec-head">
-          <h2>说一句话，剩下的交给 AI</h2>
-          <p class="section-lead">换课、停课、记讲座，像发消息一样说出口。</p>
-        </div>
+        <div class="ai-theatre" id="aiTheatre">
+          <div class="ai-sticky">
+            <div class="ai-head">
+              <h2>说一句话，剩下的交给 AI</h2>
+              <div class="ai-step-pills" role="tablist" aria-label="AI 调课三步演示">
+                <button type="button" class="ai-step-pill is-on" data-ai-step="0" role="tab" aria-selected="true">01 开口</button>
+                <button type="button" class="ai-step-pill" data-ai-step="1" role="tab" aria-selected="false">02 核对</button>
+                <button type="button" class="ai-step-pill" data-ai-step="2" role="tab" aria-selected="false">03 落位</button>
+              </div>
+            </div>
 
-        <div class="ai-flow">
-          <div class="ai-row">
-            <div class="ai-copy">
-              <h3>开口就能改</h3>
-              <p>自动读懂星期、节次与生效周次</p>
+            <div class="ai-captions">
+              <p class="ai-cap is-active" data-cap="0"><strong>开口就能改</strong> · 像发消息一样，自动读懂星期、节次与周次</p>
+              <p class="ai-cap" data-cap="1"><strong>改前摊开核对</strong> · 点头才落盘，撞课提前提醒</p>
+              <p class="ai-cap" data-cap="2"><strong>虚线标出改动</strong> · 课与事项分明，随时一键撤销</p>
             </div>
-            <div class="ai-stage ai-stage-bar">
-              <img class="float-pill-shot" src="./assets/shots/ai-bar-ask.webp" width="880" height="89" alt="液态玻璃胶囊输入：周五下午的理论力学换到上午3、4节课" loading="lazy" />
-            </div>
-          </div>
 
-          <div class="ai-row">
-            <div class="ai-copy">
-              <h3>改前摊开核对</h3>
-              <p>点头才落盘，撞课提前提醒</p>
-            </div>
-            <div class="ai-stage ai-stage-sheet">
-              <div class="sheet-unit">
-                <div class="sheet-stack">
-                  <img class="float-sheet-shot is-shown" data-sheet-shot="move" src="./assets/shots/ai-sheet-move.webp" width="920" height="647" alt="确认调整抽屉：理论力学B 周五第3-4节 仅第12周" loading="lazy" />
-                  <img class="float-sheet-shot" data-sheet-shot="event" src="./assets/shots/ai-sheet-event.webp" width="920" height="559" alt="新增事项抽屉：AI讲座 周五第7-8节 仅第12周" loading="lazy" />
+            <div class="ai-3d-stage" id="aiStage" data-beat="0">
+              <div class="stage-layer layer-pill">
+                <img class="float-pill-shot" src="./assets/shots/ai-bar-ask.webp" width="880" height="89" alt="液态玻璃胶囊输入：周五下午的理论力学换到上午3、4节课" loading="lazy" />
+              </div>
+
+              <div class="stage-layer layer-sheet">
+                <div class="sheet-unit">
+                  <div class="sheet-stack">
+                    <img class="float-sheet-shot is-shown" data-sheet-shot="move" src="./assets/shots/ai-sheet-move.webp" width="920" height="647" alt="确认调整抽屉：理论力学B 周五第3-4节 仅第12周" loading="lazy" />
+                    <img class="float-sheet-shot" data-sheet-shot="event" src="./assets/shots/ai-sheet-event.webp" width="920" height="559" alt="新增事项抽屉：AI讲座 周五第7-8节 仅第12周" loading="lazy" />
+                  </div>
+                  <div class="sheet-tabs" role="tablist" aria-label="切换确认抽屉示例">
+                    <button type="button" class="sheet-tab is-on" data-sheet="move" role="tab" aria-selected="true">调整课程</button>
+                    <button type="button" class="sheet-tab" data-sheet="event" role="tab" aria-selected="false">新增事项</button>
+                  </div>
                 </div>
-                <div class="sheet-tabs" role="tablist" aria-label="切换确认抽屉示例">
-                  <button type="button" class="sheet-tab is-on" data-sheet="move" role="tab" aria-selected="true">调整课程</button>
-                  <button type="button" class="sheet-tab" data-sheet="event" role="tab" aria-selected="false">新增事项</button>
+              </div>
+
+              <div class="stage-layer layer-grid">
+                <div class="grid-focus-wrap">
+                  <img class="float-grid-shot" src="./assets/shots/ai-grid-focus.webp" width="880" height="905" alt="课表局部特写：挪至周五上午的理论力学B与下午带事项徽标的AI讲座" loading="lazy" />
+                  <img class="grid-overlay-pill" src="./assets/shots/ai-bar-ask.webp" width="880" height="89" alt="" aria-hidden="true" loading="lazy" />
                 </div>
               </div>
             </div>
           </div>
 
-          <div class="ai-row">
-            <div class="ai-copy">
-              <h3>课与事项分明，随时一键撤销</h3>
-              <p>支持 <code>.xls</code> / <code>.xlsx</code> 本地直导，异形格由 AI 补齐</p>
-            </div>
-            <div class="ai-stage ai-stage-grid">
-              <div class="grid-focus-wrap">
-                <img class="float-grid-shot" src="./assets/shots/ai-grid-focus.webp" width="880" height="905" alt="课表局部特写：挪至周五上午的理论力学B与下午带事项徽标的AI讲座" loading="lazy" />
-              </div>
-            </div>
+          <div class="ai-scroll-track" aria-hidden="true">
+            <div class="ai-trigger" data-trigger="0"></div>
+            <div class="ai-trigger" data-trigger="1"></div>
+            <div class="ai-trigger" data-trigger="2"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 第 3 幕：极简上手（去噪去白框，只留核心动作） -->
+    <!-- 第 3 幕：零负担定心丸（直接衔接下载，无白框无说教） -->
+    <section class="section section-less" id="less">
+      <div class="container">
+        <div class="sec-head sec-head-tight">
+          <h2>只留课表，不添负担</h2>
+          <p class="section-lead">不用注册账号，也不逼你配 AI，打开就能看课。</p>
+        </div>
+
+        <ul class="less-facts">
+          <li class="less-item">
+            <span class="less-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/><circle cx="12" cy="12" r="4"/></svg>
+            </span>
+            <div class="less-text">
+              <h3>零广告，打开即看</h3>
+              <p>没有开屏倒计时，也没有社交信息流，点开就是今天几节什么课。</p>
+            </div>
+          </li>
+
+          <li class="less-item">
+            <span class="less-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h8M8 17h5"/></svg>
+            </span>
+            <div class="less-text">
+              <h3>表格导进来就能用</h3>
+              <p>教务导出的 <code>.xls</code> / <code>.xlsx</code> 直接本地导入，异形表格再按需用 AI 补齐。</p>
+            </div>
+          </li>
+
+          <li class="less-item">
+            <span class="less-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14" opacity="0.45"/><circle cx="12" cy="12" r="9"/></svg>
+            </span>
+            <div class="less-text">
+              <h3>不配 AI 也完整好用</h3>
+              <p>不填 Key 照样离线看课、手动加课调课、换 12 套皮肤，永久免费开源。</p>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 第 4 幕：极简上手（去噪去白框，只留核心动作） -->
     <section class="section section-get" id="get">
       <div class="container">
         <div class="get-head">

@@ -130,10 +130,68 @@
     }, { passive: true });
   }
 
-  // Topbar frosted glass on scroll
+  // 3D Scroll-Driven Three-Beat AI Theatre
+  var aiTheatre = document.getElementById("aiTheatre");
+  var aiStage = document.getElementById("aiStage");
+  var aiSticky = aiTheatre ? aiTheatre.querySelector(".ai-sticky") : null;
+  var aiStepPills = document.querySelectorAll(".ai-step-pill");
+  var aiCaps = document.querySelectorAll(".ai-cap");
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var currentBeat = -1;
+
+  function setAiBeat(idx) {
+    var next = Math.max(0, Math.min(2, idx));
+    if (next === currentBeat) return;
+    currentBeat = next;
+    if (aiStage) aiStage.setAttribute("data-beat", String(next));
+    aiStepPills.forEach(function (pill) {
+      var on = Number(pill.dataset.aiStep) === next;
+      pill.classList.toggle("is-on", on);
+      pill.setAttribute("aria-selected", String(on));
+    });
+    aiCaps.forEach(function (cap) {
+      cap.classList.toggle("is-active", Number(cap.dataset.cap) === next);
+    });
+  }
+
+  function syncAiBeatFromScroll() {
+    if (!aiTheatre || !aiSticky || reduceMotion) return;
+    var scrollable = Math.max(1, aiTheatre.offsetHeight - aiSticky.offsetHeight - 56);
+    var rect = aiTheatre.getBoundingClientRect();
+    var p = Math.max(0, Math.min(1, (72 - rect.top) / scrollable));
+    var beat = p < 0.34 ? 0 : (p < 0.68 ? 1 : 2);
+    setAiBeat(beat);
+  }
+
+  setAiBeat(0);
+
+  aiStepPills.forEach(function (pill) {
+    pill.addEventListener("click", function () {
+      var step = Number(pill.dataset.aiStep) || 0;
+      setAiBeat(step);
+      if (aiTheatre && aiSticky && !reduceMotion) {
+        var scrollable = Math.max(1, aiTheatre.offsetHeight - aiSticky.offsetHeight - 56);
+        var ratios = [0.06, 0.5, 0.92];
+        var theatreTop = aiTheatre.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo({
+          top: Math.max(0, theatreTop - 64 + scrollable * ratios[step]),
+          behavior: "smooth",
+        });
+      }
+    });
+  });
+
+  // Topbar floating pill & scroll-driven stage sync (rAF-throttled)
+  var scrollRaf = 0;
+  function onScrollFrame() {
+    scrollRaf = 0;
+    if (topbar) topbar.classList.toggle("is-scrolled", window.scrollY > 18);
+    syncAiBeatFromScroll();
+  }
   function onScroll() {
-    if (topbar) topbar.classList.toggle("is-scrolled", window.scrollY > 10);
+    if (!scrollRaf) scrollRaf = window.requestAnimationFrame(onScrollFrame);
   }
   window.addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
+  window.addEventListener("resize", onScroll, { passive: true });
+  onScrollFrame();
 })();
