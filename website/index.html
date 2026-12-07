@@ -174,12 +174,18 @@
       </div>
     </section>
 
-    <!-- 第 3 幕：零负担定心丸（直接衔接下载，无白框无说教） -->
-    <section class="section section-less" id="less">
+    <!-- 第 3 幕（终幕）：零负担定心 + 图标收束 + 极简上手 -->
+    <section class="section section-finale" id="get">
       <div class="container">
-        <div class="sec-head sec-head-tight">
-          <h2>只留课表，不添负担</h2>
-          <p class="section-lead">不用注册账号，也不逼你配 AI，打开就能看课。</p>
+        <div class="finale-top">
+          <div class="finale-app-ico" aria-hidden="true">
+            <svg viewBox="0 0 48 48" fill="none">
+              <path d="M35.15 13.96A15 15 0 1 0 35.15 34.04" stroke="#7CB3F8" stroke-width="4.4" stroke-linecap="round"/>
+              <rect x="30.2" y="20.2" width="7.6" height="7.6" rx="1.6" transform="rotate(45 34 24)" fill="#EBF4FF"/>
+            </svg>
+          </div>
+          <h2>装进手机，明天上课就用得上</h2>
+          <p class="section-lead">零广告、不折腾账号，不配 AI 也能离线完整用。</p>
         </div>
 
         <ul class="less-facts">
@@ -189,7 +195,7 @@
             </span>
             <div class="less-text">
               <h3>零广告，打开即看</h3>
-              <p>没有开屏倒计时，也没有社交信息流，点开就是今天几节什么课。</p>
+              <p>没有开屏倒计时与信息流，点开就是课表。</p>
             </div>
           </li>
 
@@ -199,7 +205,7 @@
             </span>
             <div class="less-text">
               <h3>表格导进来就能用</h3>
-              <p>教务导出的 <code>.xls</code> / <code>.xlsx</code> 直接本地导入，异形表格再按需用 AI 补齐。</p>
+              <p>支持 <code>.xls</code> / <code>.xlsx</code> 直导，异形格再由 AI 补齐。</p>
             </div>
           </li>
 
@@ -209,82 +215,77 @@
             </span>
             <div class="less-text">
               <h3>不配 AI 也完整好用</h3>
-              <p>不填 Key 照样离线看课、手动加课调课、换 12 套皮肤，永久免费开源。</p>
+              <p>离线看课、手改与 12 套皮肤全可用，永久开源。</p>
             </div>
           </li>
         </ul>
-      </div>
-    </section>
 
-    <!-- 第 4 幕：极简上手（去噪去白框，只留核心动作） -->
-    <section class="section section-get" id="get">
-      <div class="container">
-        <div class="get-head">
-          <h2>选你的手机</h2>
-          <div class="os-switch" role="tablist" aria-label="选择手机系统">
-            <button type="button" class="os-tab is-active" id="tabAndroid" data-os="android" role="tab" aria-selected="true">Android</button>
-            <button type="button" class="os-tab" id="tabIos" data-os="ios" role="tab" aria-selected="false">iPhone · iPad</button>
+        <div class="finale-action">
+          <div class="os-switch-wrap">
+            <div class="os-switch" role="tablist" aria-label="选择手机系统">
+              <button type="button" class="os-tab is-active" id="tabAndroid" data-os="android" role="tab" aria-selected="true">Android</button>
+              <button type="button" class="os-tab" id="tabIos" data-os="ios" role="tab" aria-selected="false">iPhone · iPad</button>
+            </div>
           </div>
-        </div>
 
-        <!-- 微信 / QQ 内置浏览器自动提醒条（仅内置浏览器可见，覆盖 Android 与 iOS） -->
-        <div class="inapp-banner" id="inappBanner" hidden>
-          <strong>当前在微信 / App 内置浏览器打开</strong>
-          <p id="inappDesc">内置浏览器会拦截安装包下载或无法添加到桌面。请先点右上角「···」，选择「在默认浏览器中打开」。</p>
-        </div>
+          <!-- 微信 / QQ 内置浏览器自动提醒条（仅内置浏览器可见，覆盖 Android 与 iOS） -->
+          <div class="inapp-banner" id="inappBanner" hidden>
+            <strong>当前在微信 / App 内置浏览器打开</strong>
+            <p id="inappDesc">内置浏览器会拦截安装包下载或无法添加到桌面。请先点右上角「···」，选择「在默认浏览器中打开」。</p>
+          </div>
 
-        <!-- Android 极简直下轨 -->
-        <div class="os-panel" id="panelAndroid" role="tabpanel" aria-labelledby="tabAndroid">
-          <div class="android-layout">
-            <div class="android-main">
-              <div class="android-card">
-                <a class="btn-primary dl-main-btn" id="androidDlBtn" href="/dl/v0.1.2/CLess_0.1.2.apk" download="CLess_0.1.2.apk">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
-                  </svg>
-                  <span>下载正式版 APK</span>
-                </a>
-
-                <p class="rel-spec"><span data-rel="version">v0.1.2</span> · 14.7 MB · 自有签名覆盖升级</p>
-
-                <div class="dl-status" id="dlStatus" role="status" aria-live="polite" hidden>
-                  <span class="dl-dot" aria-hidden="true"></span>
-                  <span>正在拉起高速下载，完成后点击通知栏即可安装。</span>
-                </div>
-
-                <div class="guide-drawer-wrap">
-                  <button type="button" class="guide-toggle" id="androidGuideToggle" aria-expanded="false" aria-controls="androidGuideDrawer">
-                    <span>安装遇到「未知来源」提示？</span>
+          <!-- Android 极简直下轨 -->
+          <div class="os-panel" id="panelAndroid" role="tabpanel" aria-labelledby="tabAndroid">
+            <div class="android-layout">
+              <div class="android-main">
+                <div class="android-card">
+                  <a class="btn-primary dl-main-btn" id="androidDlBtn" href="/dl/v0.1.2/CLess_0.1.2.apk" download="CLess_0.1.2.apk">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="m6 9 6 6 6-6"/>
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
                     </svg>
-                  </button>
-                  <div class="guide-drawer" id="androidGuideDrawer" hidden>
-                    <p class="drawer-desc">未上架商业应用商店的独立软件，国产手机会弹出常规安全提醒，放行即可：</p>
-                    <div class="chip-flow">
-                      <span class="flow-chip">弹出安全提示</span>
-                      <span class="flow-arr" aria-hidden="true">→</span>
-                      <span class="flow-chip is-hi">选择「仍要安装 / 继续」</span>
-                      <span class="flow-arr" aria-hidden="true">→</span>
-                      <span class="flow-chip">完成安装</span>
+                    <span>下载正式版 APK</span>
+                  </a>
+
+                  <p class="rel-spec"><span data-rel="version">v0.1.2</span> · 14.7 MB · 自有签名覆盖升级</p>
+
+                  <div class="dl-status" id="dlStatus" role="status" aria-live="polite" hidden>
+                    <span class="dl-dot" aria-hidden="true"></span>
+                    <span>正在拉起高速下载，完成后点击通知栏即可安装。</span>
+                  </div>
+
+                  <div class="guide-drawer-wrap">
+                    <button type="button" class="guide-toggle" id="androidGuideToggle" aria-expanded="false" aria-controls="androidGuideDrawer">
+                      <span>安装遇到「未知来源」提示？</span>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m6 9 6 6 6-6"/>
+                      </svg>
+                    </button>
+                    <div class="guide-drawer" id="androidGuideDrawer" hidden>
+                      <p class="drawer-desc">未上架商业应用商店的独立软件，国产手机会弹出常规安全提醒，放行即可：</p>
+                      <div class="chip-flow">
+                        <span class="flow-chip">弹出安全提示</span>
+                        <span class="flow-arr" aria-hidden="true">→</span>
+                        <span class="flow-chip is-hi">选择「仍要安装 / 继续」</span>
+                        <span class="flow-arr" aria-hidden="true">→</span>
+                        <span class="flow-chip">完成安装</span>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
+
+              <aside class="qr-card" aria-label="手机扫码直达">
+                <img class="qr-img" src="./assets/qr-cless.svg" width="124" height="124" alt="扫码打开 CLess 官网" />
+                <div class="qr-copy">
+                  <strong>手机扫码直达</strong>
+                  <span>相机扫码，直接安装</span>
+                </div>
+              </aside>
             </div>
-
-            <aside class="qr-card" aria-label="手机扫码直达">
-              <img class="qr-img" src="./assets/qr-cless.svg" width="124" height="124" alt="扫码打开 CLess 官网" />
-              <div class="qr-copy">
-                <strong>手机扫码直达</strong>
-                <span>相机扫码，直接安装</span>
-              </div>
-            </aside>
           </div>
-        </div>
 
-        <!-- iPhone / iPad 零迷路图文引导轨 -->
-        <div class="os-panel" id="panelIos" role="tabpanel" aria-labelledby="tabIos" hidden>
+          <!-- iPhone / iPad 零迷路图文引导轨 -->
+          <div class="os-panel" id="panelIos" role="tabpanel" aria-labelledby="tabIos" hidden>
           <div class="ios-steps" id="iosSteps">
             <article class="ios-step-card">
               <div class="ios-scene ios-scene-safari" aria-hidden="true">
@@ -403,6 +404,7 @@
             <span class="ios-note">建议用 Safari 打开以获得最佳全屏体验</span>
           </div>
         </div>
+        </div>
       </div>
     </section>
 
@@ -410,14 +412,15 @@
 
   <footer class="footer">
     <div class="container">
-      <p class="footer-trust">永久免费 · 数据仅存本机 · AI 支持自填 Key</p>
-      <nav class="footer-links" aria-label="页脚链接">
-        <span class="footer-ver" data-rel="version">v0.1.2</span>
-        <a href="./app/">网页版</a>
-        <a href="https://github.com/zhangxq0606-ctrl/CLess" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/zhangxq0606-ctrl/CLess/releases" target="_blank" rel="noopener noreferrer">全部版本</a>
-        <a href="https://github.com/zhangxq0606-ctrl/CLess/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
-      </nav>
+      <p class="colophon">
+        <span>CLess <span data-rel="version">v0.1.2</span></span>
+        <span class="col-dot" aria-hidden="true">·</span>
+        <span>AGPL-3.0 开源</span>
+        <span class="col-dot" aria-hidden="true">·</span>
+        <a href="https://github.com/zhangxq0606-ctrl/CLess/releases" target="_blank" rel="noopener noreferrer">更新记录</a>
+        <span class="col-dot" aria-hidden="true">·</span>
+        <a href="https://github.com/zhangxq0606-ctrl/CLess/issues" target="_blank" rel="noopener noreferrer">反馈</a>
+      </p>
     </div>
   </footer>
 
