@@ -726,16 +726,50 @@ page {
 }
 
 .app-root {
-  /* fixed 全屏钉底：键盘收回视口瞬间变高时，主题背景仍垫满全屏，防露出原生白底（白线一闪） */
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: 0;
-  bottom: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  position: relative;
   background-color: var(--kb-bg-page);
   background-image: var(--kb-bg-image);
   color: var(--kb-text-main);
 }
+
+/* 全站共享布局与按钮原语（单一事实源，组件内禁止重复定义同类） */
+.flex1 { flex: 1; }
+.full { width: 100%; }
+.btn { font-size: 27rpx; font-weight: 600; border-radius: 16rpx; height: 78rpx; line-height: 78rpx; padding: 0 24rpx; margin: 0; }
+.btn.primary { background: var(--kb-accent); color: var(--kb-accent-fg); }
+.btn.ghost { background: var(--kb-bg-subtle); color: var(--kb-text-main); }
+.btn.danger { background: var(--kb-danger-bg); color: var(--kb-danger); }
+.btn[disabled] { opacity: 0.5; }
+
+/* 全站共享全屏次级页顶栏与滚动壳 */
+.sub-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16rpx 28rpx 20rpx;
+}
+.sub-left {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 12rpx 28rpx 12rpx 4rpx;
+}
+.sub-back-ico {
+  font-size: 58rpx;
+  line-height: 1;
+  color: var(--kb-text-main);
+  padding-right: 12rpx;
+  margin-top: -6rpx;
+}
+.sub-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--kb-text-main);
+}
+.sub-scroll { flex: 1; height: 0; min-height: 0; }
 
 view,
 text,

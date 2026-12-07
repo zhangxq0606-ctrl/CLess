@@ -455,7 +455,9 @@ import SettingsView from "../../components/SettingsView.vue";
 import CourseEditorView from "../../components/CourseEditorView.vue";
 // #endif
 import { useScheduleStore, WEEK_NAMES, APP_VERSION } from "../../composables/timetable.js";
-import { runScheduleAi, evaluateAiInstruction } from "../../composables/ai.js";
+import { useSplash } from "../../composables/useSplash.js";
+import { useAiDock } from "../../composables/useAiDock.js";
+import { useAiDialog } from "../../composables/useAiDialog.js";
 import {
   latestUpdateRef,
   hasAvailableUpdate,
@@ -497,242 +499,83 @@ watch(currentWeek, (nw) => {
 
 const weekDrawerMounted = ref(false);
 const weekDrawerOpen = ref(false);
-const phrase = ref("");
-const reply = ref("");
-const feedback = ref("");
-const feedbackIsError = ref(false);
-const needKeyGuide = ref(false);
-const busy = ref(false);
-const pending = ref(null);
-const pendingSheetOpen = ref(false);
 const detailItem = ref(null);
 const detailSheetOpen = ref(false);
-const aiExpanded = ref(false);
-const aiScrimOpen = ref(false);
-const aiContentVisible = ref(false);
-const aiAutoFocus = ref(false);
-const inputFocused = ref(false);
-const kbHeight = ref(0);
-const webKbBottom = ref(0);
-const pageLockH = ref(0);
-const pwaUpdateReady = ref(false);
 const isEmptySchedule = computed(() =>
   bases.value.length === 0 && !adjustments.value.some(a => a && a.status === "active")
 );
-const bottomDockStyle = computed(() => {
-  if (webKbBottom.value > 40) {
-    return { bottom: `${webKbBottom.value}px` };
-  }
-  return null;
-});
-const SPLASH_TIMING = {
-  holdMs: 2020, // 第一拍写 C+亮菱形(0.90s) → 顿点 → 第二拍整体静显(1.32s) → 静停(0.70s)
-  fadeMs: 420,  // 纯透明度柔化淡出，课表静止承接
-};
-const htmlBootActive = typeof window !== "undefined" && Boolean(window.__clessBootActive);
-const splashMounted = ref(false);
-const splashLeaving = ref(false);
-const splashRunKey = ref(1);
+
 // #ifdef APP-PLUS
-const gridReady = ref(true);
+const IS_APP_PLUS = true;
 // #endif
 // #ifndef APP-PLUS
-const gridReady = ref(settings.value.showSplash === false);
+const IS_APP_PLUS = false;
 // #endif
-const undoToast = ref(null);
-let splashHoldTimer = null;
-let splashOutTimer = null;
-let undoTimer = null;
-let gridMountTimer = null;
 
-// 按当前皮肤生成「从容逆时针写 C + 收笔轻点亮微菱形」矢量动画 SVG（无多余缩放旋转）
-const splashLogoSrc = computed(() => {
-  const t = activeTheme.value || {};
-  const arcColor = t.accent || "#7CB3F8";
-  const diamondColor = t.isDark ? "#EBF4FF" : arcColor;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><style>@keyframes drawC{from{stroke-dashoffset:74}to{stroke-dashoffset:0}}@keyframes glowD{from{opacity:0}to{opacity:1}}.c{stroke-dasharray:74;stroke-dashoffset:74;animation:drawC .64s cubic-bezier(.38,.02,.2,1) .10s forwards}.d{opacity:0;animation:glowD .24s ease-out .68s forwards}</style><path class="c" d="M35.15 13.96A15 15 0 1 0 35.15 34.04" stroke="${arcColor}" stroke-width="4.2" stroke-linecap="round"/><rect class="d" x="30.2" y="20.2" width="7.6" height="7.6" rx="1.6" transform="rotate(45 34 24)" fill="${diamondColor}"/></svg>`;
-  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+const {
+  splashMounted,
+  splashLeaving,
+  splashRunKey,
+  splashLogoSrc,
+  gridReady,
+  pwaUpdateReady,
+  applyPwaUpdate,
+  dismissSplash,
+} = useSplash({ settings, activeTheme, isAppPlus: IS_APP_PLUS });
+
+let aiDialog = null;
+const {
+  aiExpanded,
+  aiScrimOpen,
+  aiContentVisible,
+  aiAutoFocus,
+  inputFocused,
+  bottomDockStyle,
+  pageLockStyle,
+  openAiDock,
+  collapseAiDock,
+  onInputFocus,
+  onInputBlur,
+} = useAiDock({
+  hasPendingInput: () => Boolean(aiDialog && (aiDialog.phrase.value.trim() || aiDialog.busy.value)),
 });
-let feedbackTimer = null;
-let blurTimer = null;
+
+aiDialog = useAiDialog({ store, viewWeek, collapseAiDock });
+const {
+  phrase,
+  reply,
+  feedback,
+  feedbackIsError,
+  needKeyGuide,
+  busy,
+  pending,
+  pendingSheetOpen,
+  pendingConfirmView,
+  undoToast,
+  setFeedback,
+  clearFeedback,
+  showUndoToast,
+  dismissUndoToast,
+  undoToastAction,
+  submitPhrase,
+  pickCandidate,
+  applyPending,
+  dismissPending,
+  clearPendingImmediate,
+} = aiDialog;
+
 let viewTimer = null;
 let drawerTimer = null;
 let detailTimer = null;
-let pendingTimer = null;
-let aiFocusTimer = null;
-let aiShrinkTimer = null;
-let lockTimer = null;
-let kbCollapsePending = false;
-let kbListenerBound = false;
-
-function handleKeyboardHeightChange(res) {
-  const h = Number(res?.height || 0);
-  const prev = kbHeight.value;
-  kbHeight.value = h;
-  // 键盘真正落底：零死等，立刻收拢胶囊
-  if (h === 0 && prev > 0 && aiExpanded.value) {
-    const shouldCollapse = kbCollapsePending || (!phrase.value.trim() && !busy.value);
-    kbCollapsePending = false;
-    if (shouldCollapse) {
-      finishCollapseCapsule();
-    } else {
-      inputFocused.value = false;
-      aiAutoFocus.value = false;
-    }
-  }
-}
-
-try {
-  if (typeof uni.onKeyboardHeightChange === "function") {
-    uni.onKeyboardHeightChange(handleKeyboardHeightChange);
-    kbListenerBound = true;
-  }
-} catch {
-  /* 部分 H5/小程序运行端不支持键盘高度监听 */
-}
-
-// iOS Safari / PWA 键盘实时贴底跟踪（visualViewport 解决 fixed 被原生键盘盖住与顶栏飞出）
-let vvSyncHandler = null;
-let pwaUpdateHandler = null;
-function applyPwaUpdate() {
-  pwaUpdateReady.value = false;
-  try {
-    if (typeof window !== "undefined" && typeof window.__clessApplyUpdate === "function") {
-      window.__clessApplyUpdate();
-      return;
-    }
-    if (typeof location !== "undefined") location.reload();
-  } catch {
-    /* 刷新触发失败时等待下次冷启生效 */
-  }
-}
-
-if (typeof plus === "undefined" && typeof window !== "undefined") {
-  if (window.visualViewport) {
-    let baseFullH = window.innerHeight;
-    vvSyncHandler = () => {
-      const vv = window.visualViewport;
-      if (!vv) return;
-      if (window.innerHeight > baseFullH) baseFullH = window.innerHeight;
-      const refH = Math.max(window.innerHeight, baseFullH);
-      const rawKb = Math.max(0, Math.round(refH - vv.height - vv.offsetTop));
-      const nextKb = rawKb > 40 ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
-      const prev = webKbBottom.value;
-      webKbBottom.value = nextKb;
-      // 防止 iOS 弹出键盘时把整页顶栏顶出屏幕
-      if (nextKb > 40 && (window.scrollY > 0 || vv.offsetTop > 0)) {
-        try {
-          window.scrollTo(0, 0);
-        } catch {
-          /* 部分嵌入式 WebView 不支持 scrollTo */
-        }
-        webKbBottom.value = Math.max(0, Math.round(window.innerHeight - vv.height));
-      }
-      if (nextKb === 0 && prev > 40 && aiExpanded.value && !inputFocused.value && !phrase.value.trim() && !busy.value) {
-        finishCollapseCapsule();
-      }
-    };
-    window.visualViewport.addEventListener("resize", vvSyncHandler);
-    window.visualViewport.addEventListener("scroll", vvSyncHandler);
-  }
-  pwaUpdateHandler = () => { pwaUpdateReady.value = true; };
-  window.addEventListener("cless-pwa-update", pwaUpdateHandler);
-  if (window.__clessUpdateWaiting) pwaUpdateReady.value = true;
-}
-
-function clearSplashTimers() {
-  if (splashHoldTimer) { clearTimeout(splashHoldTimer); splashHoldTimer = null; }
-  if (splashOutTimer) { clearTimeout(splashOutTimer); splashOutTimer = null; }
-}
-
-function dismissSplash() {
-  if (!splashMounted.value || splashLeaving.value) return;
-  clearSplashTimers();
-  splashLeaving.value = true;
-  splashOutTimer = setTimeout(() => {
-    splashMounted.value = false;
-    splashLeaving.value = false;
-    splashOutTimer = null;
-  }, SPLASH_TIMING.fadeMs);
-}
-
-function startSplash(holdMs = SPLASH_TIMING.holdMs) {
-  clearSplashTimers();
-  splashRunKey.value += 1;
-  splashMounted.value = true;
-  splashLeaving.value = false;
-  splashHoldTimer = setTimeout(() => {
-    dismissSplash();
-  }, holdMs);
-}
-
-// #ifndef APP-PLUS
-// 仅 H5 / iOS PWA 支持入场动画（默认开启，可在关于页关闭）；Android App 由原生静态品牌启动屏直入课表
-if (settings.value.showSplash === false) {
-  try {
-    window.__clessDismissBootSplash && window.__clessDismissBootSplash(true);
-  } catch {
-    /* 首屏引导函数未挂载时跳过 */
-  }
-} else if (htmlBootActive) {
-  const elapsed = Date.now() - (Number(window.__clessBootAt) || Date.now());
-  const remain = Math.max(0, SPLASH_TIMING.holdMs - elapsed);
-  splashHoldTimer = setTimeout(() => {
-    try {
-      window.__clessDismissBootSplash && window.__clessDismissBootSplash();
-    } catch {
-      /* 首屏引导函数未挂载时跳过 */
-    }
-    splashHoldTimer = null;
-  }, remain);
-} else {
-  startSplash(SPLASH_TIMING.holdMs);
-}
-
-// 首帧后立即在开屏背后挂载课表网格，避免抢占第 0 帧主线程
-if (!gridReady.value) {
-  gridMountTimer = setTimeout(() => {
-    gridReady.value = true;
-    gridMountTimer = null;
-  }, 32);
-}
-// #endif
 
 // Android App 端延迟 3.2 秒静默检查更新（24 小时限频，失败静默）
 silentCheckAndroidUpdate(APP_VERSION);
 
 onUnmounted(() => {
-  clearSplashTimers();
-  if (gridMountTimer) clearTimeout(gridMountTimer);
-  if (kbListenerBound && typeof uni.offKeyboardHeightChange === "function") {
-    try {
-      uni.offKeyboardHeightChange(handleKeyboardHeightChange);
-    } catch {
-      /* 卸载时注销键盘监听失败可忽略 */
-    }
-  }
-  if (vvSyncHandler && typeof window !== "undefined" && window.visualViewport) {
-    window.visualViewport.removeEventListener("resize", vvSyncHandler);
-    window.visualViewport.removeEventListener("scroll", vvSyncHandler);
-  }
-  if (pwaUpdateHandler && typeof window !== "undefined") {
-    window.removeEventListener("cless-pwa-update", pwaUpdateHandler);
-  }
-  if (undoTimer) clearTimeout(undoTimer);
-  if (feedbackTimer) clearTimeout(feedbackTimer);
-  if (blurTimer) clearTimeout(blurTimer);
   if (viewTimer) clearTimeout(viewTimer);
   if (drawerTimer) clearTimeout(drawerTimer);
   if (detailTimer) clearTimeout(detailTimer);
-  if (pendingTimer) clearTimeout(pendingTimer);
-  if (aiFocusTimer) clearTimeout(aiFocusTimer);
-  if (aiShrinkTimer) clearTimeout(aiShrinkTimer);
-  if (lockTimer) clearTimeout(lockTimer);
 });
-
-const pageLockStyle = computed(() =>
-  pageLockH.value ? { height: pageLockH.value + "px" } : null
-);
 
 function safeResolveForWeek(w) {
   try {
@@ -831,7 +674,7 @@ function openSubView(name) {
   if (viewTimer) { clearTimeout(viewTimer); viewTimer = null; }
   if (weekDrawerMounted.value) closeWeekDrawer();
   if (detailItem.value) { detailSheetOpen.value = false; detailItem.value = null; }
-  if (pending.value) { pendingSheetOpen.value = false; pending.value = null; }
+  if (pending.value) clearPendingImmediate();
   if (aiExpanded.value) collapseAiDock();
   if (mountedView.value === name) { viewOpen.value = true; return; }
   mountedView.value = name;
@@ -888,6 +731,11 @@ function openSettingsUpdate() {
   }, 260);
 }
 
+function onGridAreaTap() {
+  if (weekDrawerMounted.value) closeWeekDrawer();
+  if (inputFocused.value || aiExpanded.value) collapseAiDock(true);
+}
+
 onBackPress(() => {
   if (detailItem.value && detailSheetOpen.value) { closeDetail(); return true; }
   if (pending.value && pendingSheetOpen.value) { dismissPending(); return true; }
@@ -898,404 +746,6 @@ onBackPress(() => {
   if (mountedView.value && viewOpen.value) { closeSubView(); return true; }
   return false;
 });
-
-function setFeedback(msg, isErr = false, keyHint = false) {
-  if (feedbackTimer) { clearTimeout(feedbackTimer); feedbackTimer = null; }
-  feedback.value = msg;
-  feedbackIsError.value = isErr;
-  needKeyGuide.value = keyHint;
-  if (msg && !isErr) {
-    feedbackTimer = setTimeout(() => { feedback.value = ""; }, 4000);
-  }
-}
-
-function clearFeedback() {
-  if (feedbackTimer) { clearTimeout(feedbackTimer); feedbackTimer = null; }
-  feedback.value = "";
-  needKeyGuide.value = false;
-}
-
-function showUndoToast(adjIds, text) {
-  if (undoTimer) { clearTimeout(undoTimer); undoTimer = null; }
-  clearFeedback();
-  const ids = Array.isArray(adjIds) ? adjIds : [adjIds];
-  undoToast.value = { adjIds: ids, text };
-  undoTimer = setTimeout(() => {
-    undoToast.value = null;
-    undoTimer = null;
-  }, 5000);
-}
-
-function dismissUndoToast() {
-  if (undoTimer) { clearTimeout(undoTimer); undoTimer = null; }
-  undoToast.value = null;
-}
-
-function undoToastAction() {
-  const ids = undoToast.value?.adjIds;
-  dismissUndoToast();
-  if (!ids || !ids.length) return;
-  store.revertAdjustments(ids);
-  setFeedback("已撤销调整");
-}
-
-function clearAiTimers() {
-  if (blurTimer) { clearTimeout(blurTimer); blurTimer = null; }
-  if (aiFocusTimer) { clearTimeout(aiFocusTimer); aiFocusTimer = null; }
-  if (aiShrinkTimer) { clearTimeout(aiShrinkTimer); aiShrinkTimer = null; }
-  if (lockTimer) { clearTimeout(lockTimer); lockTimer = null; }
-}
-
-function finishCollapseCapsule() {
-  clearAiTimers();
-  inputFocused.value = false;
-  aiAutoFocus.value = false;
-  aiScrimOpen.value = false;
-  aiContentVisible.value = false;
-  // 先隐掉输入行（40ms），玻璃棒再丝滑缩回小丸，避免宽度收窄时文字被挤折
-  aiShrinkTimer = setTimeout(() => {
-    aiExpanded.value = false;
-    aiShrinkTimer = null;
-    lockTimer = setTimeout(() => {
-      if (!aiExpanded.value) pageLockH.value = 0;
-      lockTimer = null;
-    }, 240);
-  }, 40);
-}
-
-function openAiDock() {
-  clearAiTimers();
-  kbCollapsePending = false;
-  if (aiExpanded.value) {
-    if (!inputFocused.value) aiAutoFocus.value = true;
-    return;
-  }
-  // 仅 Android App 端（adjustResize）需要锁高防网格跳动；iOS / 网页端走 visualViewport 抬升底栏
-  if (typeof plus !== "undefined" && !pageLockH.value) {
-    try {
-      pageLockH.value = uni.getSystemInfoSync().windowHeight || 0;
-    } catch {
-      /* 获取窗口高度失败时不锁定页面高度 */
-    }
-  }
-  // 胶囊舒展、轻暗罩与唤起输入法同拍启动，消掉原先 85ms 分段割裂感
-  aiExpanded.value = true;
-  aiScrimOpen.value = true;
-  aiAutoFocus.value = true;
-  aiContentVisible.value = false;
-  aiFocusTimer = setTimeout(() => {
-    aiContentVisible.value = true;
-    aiFocusTimer = null;
-  }, 36);
-}
-
-function collapseAiDock(forceCollapse = true) {
-  clearAiTimers();
-  inputFocused.value = false;
-  aiAutoFocus.value = false;
-  aiScrimOpen.value = false;
-  aiContentVisible.value = false;
-  try {
-    uni.hideKeyboard?.();
-  } catch {
-    /* 当前平台不支持主动收起键盘时忽略 */
-  }
-  if (forceCollapse || (!phrase.value.trim() && !busy.value)) {
-    if (kbHeight.value > 0) {
-      // 等待真实键盘落底回调立刻触发收拢，同时设 220ms 兜底防极少数输入法不发高度事件
-      kbCollapsePending = true;
-      lockTimer = setTimeout(() => {
-        if (kbCollapsePending) {
-          kbCollapsePending = false;
-          finishCollapseCapsule();
-        }
-      }, 220);
-    } else {
-      finishCollapseCapsule();
-    }
-  }
-}
-
-function onGridAreaTap() {
-  if (weekDrawerMounted.value) closeWeekDrawer();
-  if (inputFocused.value || aiExpanded.value) collapseAiDock(true);
-}
-
-function onInputFocus() {
-  if (blurTimer) { clearTimeout(blurTimer); blurTimer = null; }
-  kbCollapsePending = false;
-  inputFocused.value = true;
-  aiScrimOpen.value = true;
-  aiContentVisible.value = true;
-}
-
-function onInputBlur() {
-  if (blurTimer) clearTimeout(blurTimer);
-  inputFocused.value = false;
-  aiAutoFocus.value = false;
-  // App 端键盘高度事件已接管收起；仅在无键盘高度变化的环境（如 H5 / 外接键盘）做轻兜底
-  blurTimer = setTimeout(() => {
-    blurTimer = null;
-    if (kbHeight.value === 0 && aiExpanded.value && !inputFocused.value && !phrase.value.trim() && !busy.value) {
-      finishCollapseCapsule();
-    }
-  }, 90);
-}
-
-// ---------- AI 多轮编排与候选点选 ----------
-let aiHistory = [];
-
-function applyOrchestratorResult(res) {
-  if (!res || typeof res !== "object") {
-    setFeedback("未收到有效结果", true);
-    return;
-  }
-  if (Array.isArray(res.nextHistory)) {
-    aiHistory = res.nextHistory;
-  }
-  if (res.status === "need_clarify") {
-    reply.value = "";
-    setPendingModal({
-      instruction: res.instruction,
-      originalPhrase: res.originalPhrase || phrase.value.trim(),
-      question: res.question || "请补充课程、星期或节次信息",
-    });
-    return;
-  }
-  if (res.status === "query") {
-    aiHistory = [];
-    phrase.value = "";
-    reply.value = "";
-    collapseAiDock(true);
-    setPendingModal({ queryReply: res.reply });
-    return;
-  }
-  if (res.status === "need_pick_target") {
-    setPendingModal({
-      instruction: res.instruction,
-      originalPhrase: res.originalPhrase || "",
-      needPickTarget: res.candidates,
-    });
-    return;
-  }
-  if (res.status === "need_pick_swap") {
-    setPendingModal({
-      instruction: res.instruction,
-      originalPhrase: res.originalPhrase || "",
-      pickedTargetId: res.pickedTarget?.id || null,
-      needPickSwap: res.candidates,
-    });
-    return;
-  }
-  if (res.status === "need_pick_revert") {
-    setPendingModal({
-      instruction: res.instruction,
-      originalPhrase: res.originalPhrase || "",
-      needPickRevert: res.candidates,
-    });
-    return;
-  }
-  if (res.status === "confirm_revert") {
-    aiHistory = [];
-    setPendingModal({
-      instruction: res.instruction,
-      isRevert: true,
-      revertIds: res.revertIds || [],
-      lines: res.lines || ["撤销选中的调课记录"],
-    });
-    return;
-  }
-  if (res.status === "confirm") {
-    aiHistory = [];
-    setPendingModal({
-      instruction: res.instruction,
-      adjustments: res.adjustments || [],
-      lines: res.lines || [],
-      conflictWarning: res.conflictWarning || "",
-    });
-    return;
-  }
-  setFeedback(res.error || "未能理解该操作", true);
-}
-
-async function submitPhrase(isFollowUp = false) {
-  const input = (isFollowUp ? reply.value : phrase.value).trim();
-  if (!input || busy.value) {
-    setFeedback(busy.value ? "正在解析中，请稍候" : "先输入一句话", true);
-    return;
-  }
-  if (!isFollowUp) aiHistory = [];
-  busy.value = true;
-  setFeedback("");
-  try {
-    const res = await runScheduleAi(input, viewWeek.value, {
-      history: aiHistory,
-      bases: bases.value,
-      adjustments: adjustments.value,
-      settings: settings.value,
-      todayStr: todayStr.value,
-    });
-    applyOrchestratorResult(res);
-  } catch (e) {
-    setFeedback(String(e.message || e).slice(0, 140), true, e?.code === "NO_API_KEY");
-  } finally {
-    busy.value = false;
-  }
-}
-
-const pendingConfirmView = computed(() => {
-  const p = pending.value;
-  if (!p || p.needPickTarget || p.needPickSwap || p.needPickRevert || p.question || p.queryReply) return null;
-  if (p.isRevert) {
-    return {
-      eyebrow: "确认撤销",
-      title: (p.revertIds?.length || 0) > 1 ? `撤销 ${p.revertIds.length} 条记录` : "恢复原课表",
-      barClass: "ai-bar-accent",
-      isEvent: false,
-      timeText: "",
-      timeSub: "",
-      location: "",
-      scopeText: "",
-      revertLines: p.lines || ["撤销选中的调课记录"],
-    };
-  }
-  const list = p.adjustments || [];
-  if (!list.length) return null;
-
-  const findBase = (sid) => (sid ? bases.value.find(b => b.id === sid) : null);
-  const findAdd = (sid) => (sid && String(sid).startsWith("add:") ? adjustments.value.find(a => a.id === String(sid).slice(4)) : null);
-  const formatScope = (adj) => (
-    adj.scope?.kind === "from_now_on"
-      ? `第 ${adj.scope.startWeek} 周起到学期末`
-      : adj.scope?.kind === "specific_weeks"
-        ? formatWeeksText(adj.scope.weeks)
-        : `仅第 ${adj.anchorWeek} 周`
-  );
-
-  // 跨周调课（取消原周 + 新增目标周）
-  if (list.length === 2 && list[0].type === "cancel" && list[1].type === "add") {
-    const [cAdj, aAdj] = list;
-    const base = findBase(cAdj.target?.sessionId);
-    const title = aAdj.target?.course || base?.course || p.instruction?.target?.course || "课程";
-    const ch = aAdj.change || {};
-    return {
-      eyebrow: "跨周调课",
-      title,
-      barClass: base ? `c-${(base.colorIndex || 0) % 12}` : "ai-bar-accent",
-      isEvent: false,
-      timeText: ch.weekday ? `${WEEK_NAMES[ch.weekday - 1]} 第${ch.startSection}-${ch.endSection}节` : "",
-      timeSub: ch.startSection ? sectionTimeText(settings.value, ch.startSection, ch.endSection) : "",
-      location: ch.location || base?.location || "",
-      scopeText: `第 ${cAdj.anchorWeek} 周调至第 ${aAdj.anchorWeek} 周`,
-      revertLines: [],
-    };
-  }
-
-  const adj = list[0];
-  const base = findBase(adj.target?.sessionId);
-  const prevAdd = findAdd(adj.target?.sessionId);
-  const isEvent = adj.target?.kind === "event" || adj.change?.kind === "event" || prevAdd?.target?.kind === "event" || prevAdd?.change?.kind === "event";
-  const noun = isEvent ? "事项" : "课程";
-  const targetName = base?.course || prevAdd?.target?.course || adj.target?.course || p.instruction?.target?.course || noun;
-
-  let eyebrow = "调整课程";
-  let title = targetName;
-  if (adj.type === "add") eyebrow = isEvent ? "新增事项" : "新增课程";
-  else if (adj.type === "cancel") eyebrow = isEvent ? "取消事项" : "取消课程";
-  else if (adj.type === "reschedule") eyebrow = isEvent ? "调整事项" : "调整课程";
-  else if (adj.type === "swap") {
-    eyebrow = "课程对调";
-    const swapBase = findBase(adj.swapWith?.sessionId);
-    const swapAdd = findAdd(adj.swapWith?.sessionId);
-    const swapName = swapBase?.course || swapAdd?.target?.course || "另一门课";
-    title = `${targetName} ↔ ${swapName}`;
-  }
-
-  const ch = adj.change || {};
-  const hasSlot = (adj.type === "reschedule" || adj.type === "add") && ch.weekday;
-  return {
-    eyebrow,
-    title,
-    barClass: base ? `c-${(base.colorIndex || 0) % 12}` : "ai-bar-accent",
-    isEvent,
-    timeText: hasSlot ? `${WEEK_NAMES[ch.weekday - 1]} 第${ch.startSection}-${ch.endSection}节` : "",
-    timeSub: hasSlot ? sectionTimeText(settings.value, ch.startSection, ch.endSection) : "",
-    location: ch.location || (adj.type === "reschedule" ? (base?.location || prevAdd?.change?.location || "") : ""),
-    scopeText: formatScope(adj),
-    revertLines: [],
-  };
-});
-
-function setPendingModal(val) {
-  if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
-  pending.value = val;
-  pendingSheetOpen.value = false;
-  pendingTimer = setTimeout(() => {
-    pendingSheetOpen.value = true;
-    pendingTimer = null;
-  }, 20);
-}
-
-function pickCandidate(kind, id) {
-  if (!pending.value?.instruction) return;
-  const ins = pending.value.instruction;
-  const orig = pending.value.originalPhrase || "";
-  const state = {
-    bases: bases.value,
-    adjustments: adjustments.value,
-    settings: settings.value,
-    viewWeek: viewWeek.value,
-  };
-  try {
-    const res = evaluateAiInstruction(ins, state, {
-      pickedTargetId: kind === "swap" ? pending.value.pickedTargetId : id,
-      pickedSwapId: kind === "swap" ? id : null,
-      originalPhrase: orig,
-    });
-    applyOrchestratorResult(res);
-  } catch (e) {
-    dismissPending();
-    setFeedback(String(e.message || e).slice(0, 140), true);
-  }
-}
-
-function applyPending() {
-  if (pending.value?.isRevert) {
-    const ids = pending.value.revertIds || [];
-    if (!ids.length) return;
-    store.revertAdjustments(ids);
-    dismissPending();
-    phrase.value = "";
-    reply.value = "";
-    collapseAiDock(true);
-    setFeedback(ids.length > 1 ? `已撤销 ${ids.length} 条调整` : "已撤销该调整");
-    return;
-  }
-  const list = pending.value?.adjustments;
-  if (!list || !list.length) return;
-  store.setAdjustments([...adjustments.value, ...list]);
-  dismissPending();
-  phrase.value = "";
-  reply.value = "";
-  collapseAiDock(true);
-  const isEventAdd = list.length === 1 && list[0].type === "add" && (list[0].target?.kind === "event" || list[0].change?.kind === "event");
-  showUndoToast(
-    list.map(a => a.id),
-    list.length > 1 ? "已生效跨周调课" : (isEventAdd ? "已记入 1 条事项" : "已生效 1 条调整")
-  );
-}
-
-function dismissPending() {
-  aiHistory = [];
-  if (!pending.value) return;
-  if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
-  pendingSheetOpen.value = false;
-  reply.value = "";
-  pendingTimer = setTimeout(() => {
-    pending.value = null;
-    pendingTimer = null;
-  }, 220);
-}
 
 // ---------- 课程详情抽屉 ----------
 function openDetail(item) {
@@ -1429,12 +879,6 @@ function onEditorDeleted() {
 </script>
 
 <style>
-.app-root {
-  height: 100vh;
-  height: 100dvh;
-  overflow: hidden;
-  position: relative;
-}
 .page {
   height: 100vh;
   height: 100dvh;
@@ -2145,7 +1589,7 @@ function onEditorDeleted() {
   margin-top: 34rpx;
   gap: 20rpx;
 }
-.btn.ai-btn-cancel {
+.ai-sheet-actions .ai-btn-cancel {
   height: 72rpx;
   line-height: 70rpx;
   border-radius: 99rpx;
@@ -2156,7 +1600,7 @@ function onEditorDeleted() {
   font-weight: 500;
   letter-spacing: 0.6rpx;
 }
-.btn.ai-btn-ok {
+.ai-sheet-actions .ai-btn-ok {
   height: 72rpx;
   line-height: 72rpx;
   border-radius: 99rpx;
@@ -2167,8 +1611,8 @@ function onEditorDeleted() {
   letter-spacing: 0.8rpx;
   box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.36), 0 6rpx 16rpx rgba(15, 23, 42, 0.08);
 }
-.btn.ai-btn-cancel:active,
-.btn.ai-btn-ok:active {
+.ai-sheet-actions .ai-btn-cancel:active,
+.ai-sheet-actions .ai-btn-ok:active {
   transform: scale(0.97);
   opacity: 0.88;
 }
@@ -2343,12 +1787,6 @@ function onEditorDeleted() {
 
 .field-label { font-size: 23rpx; color: var(--kb-text-sub); font-weight: 600; }
 .sheet-actions { display: flex; gap: 16rpx; }
-.flex1 { flex: 1; }
-.full { width: 100%; }
-.btn { font-size: 27rpx; font-weight: 600; border-radius: 16rpx; height: 78rpx; line-height: 78rpx; padding: 0 24rpx; margin: 0; }
-.btn.primary { background: var(--kb-accent); color: var(--kb-accent-fg); }
-.btn.ghost { background: var(--kb-bg-subtle); color: var(--kb-text-main); }
-.btn.danger { background: var(--kb-danger-bg); color: var(--kb-danger); }
 
 /* CLess 自适应深浅开屏层（静态玻璃展台 + 两拍接力 + 纯淡出切入） */
 .splash-overlay {

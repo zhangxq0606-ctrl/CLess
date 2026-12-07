@@ -1,10 +1,27 @@
 // 轻量跨端版本检查、更新日志与 Android 同域下载覆盖安装（零第三方热更新 SDK）
 import { ref, computed } from "vue";
+import {
+  SITE_URL,
+  REPO_URL,
+  ISSUES_URL,
+  RELEASES_URL,
+  CHANGELOG_RELEASES,
+  normalizeVer,
+  compareSemver,
+  formatBytesLabel,
+  parseReleaseResponse,
+} from "../core/release-meta.js";
 
-export const SITE_URL = "https://cless.captainxq.me";
-export const REPO_URL = "https://github.com/zhangxq0606-ctrl/CLess";
-export const ISSUES_URL = "https://github.com/zhangxq0606-ctrl/CLess/issues";
-export const RELEASES_URL = "https://github.com/zhangxq0606-ctrl/CLess/releases";
+export {
+  SITE_URL,
+  REPO_URL,
+  ISSUES_URL,
+  RELEASES_URL,
+  CHANGELOG_RELEASES,
+  normalizeVer,
+  compareSemver,
+  formatBytesLabel,
+};
 
 const LAST_CHECK_KEY = "kb_update_last_check";
 const DISMISSED_VER_KEY = "kb_update_dismissed_ver";
@@ -45,60 +62,6 @@ export function dismissHomeUpdatePill() {
   if (!ver) return;
   dismissedUpdateVerRef.value = ver;
   writeLocalText(DISMISSED_VER_KEY, ver);
-}
-
-export const CHANGELOG_RELEASES = [
-  {
-    version: "v0.1.2",
-    date: "2026-12-06",
-    items: [
-      { tag: "优化", text: "Android 安装包精简为纯 64 位架构（arm64-v8a），安装包体积大幅瘦身、下载更轻快" },
-      { tag: "优化", text: "官网下载与 App 内更新统一使用同域 HTTPS 加密通道，全程安全无浏览器告警" },
-    ],
-  },
-  {
-    version: "v0.1.1",
-    date: "2026-12-06",
-    items: [
-      { tag: "优化", text: "Android 原生冷启动升级为海盐薄荷静态品牌页并去掉加载转圈，移除二次前端开屏实现冷启秒进课表" },
-      { tag: "新增", text: "iPhone / 网页版「关于 CLess」新增「启动开屏动画」开关，默认开启且支持随时关闭" },
-      { tag: "优化", text: "全新默认浅色主题切换为「海盐薄荷」，精修 AI 改课确认与新增事项底部抽屉视觉层次" },
-    ],
-  },
-  {
-    version: "v0.1.0",
-    date: "2026-12-06",
-    items: [
-      { tag: "新增", text: "零广告本地优先周视图课表，支持强智 / 正方 / 青果 / URP 等 .xls 与 .xlsx 本地秒导及漏课 AI 局部补全" },
-      { tag: "新增", text: "一句话自然语言改课：支持跨周调课、临时停课、两课对调、轻量事项、多轮追问与口语撤销" },
-      { tag: "新增", text: "12 套精选氛围主题（6 浅 + 6 深）与磨砂柔釉课卡，支持随系统自动切换" },
-      { tag: "新增", text: "全面支持 iPhone 网页版 PWA（添加到主屏幕、离线查看、键盘贴底与自适应状态栏）及 Android 安装包覆盖更新" },
-    ],
-  },
-];
-
-export function normalizeVer(v) {
-  return String(v || "").trim().replace(/^v/i, "");
-}
-
-// 比较语义版本：a > b 返回 1，相等返回 0，a < b 返回 -1
-export function compareSemver(a, b) {
-  const pa = normalizeVer(a).split(".").map(n => parseInt(n, 10) || 0);
-  const pb = normalizeVer(b).split(".").map(n => parseInt(n, 10) || 0);
-  for (let i = 0; i < 3; i++) {
-    const da = pa[i] || 0;
-    const db = pb[i] || 0;
-    if (da > db) return 1;
-    if (da < db) return -1;
-  }
-  return 0;
-}
-
-export function formatBytesLabel(bytes) {
-  const n = Number(bytes) || 0;
-  if (n <= 0) return "";
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  return `${Math.round(n / 1024)} KB`;
 }
 
 export function isAndroidAppEnv() {
@@ -204,7 +167,6 @@ function getLatestJsonEndpoint() {
 }
 
 export function checkLatestRelease(currentVersion) {
-  const cur = normalizeVer(currentVersion);
   const url = `${getLatestJsonEndpoint()}?t=${Date.now()}`;
   return new Promise((resolve, reject) => {
     uni.request({
@@ -216,34 +178,8 @@ export function checkLatestRelease(currentVersion) {
           reject(new Error(`更新服务暂不可用（HTTP ${res.statusCode}）`));
           return;
         }
-        const data = res.data;
-        if (!data.version) {
-          resolve({
-            hasRelease: false,
-            hasUpdate: false,
-            currentVersion: cur,
-            latestVersion: cur,
-            releasesUrl: data.releasesUrl || RELEASES_URL,
-          });
-          return;
-        }
-        const latest = normalizeVer(data.version);
-        const info = {
-          hasRelease: true,
-          hasUpdate: compareSemver(latest, cur) > 0,
-          currentVersion: cur,
-          latestVersion: latest,
-          tag: data.tag || `v${latest}`,
-          title: data.title || `CLess v${latest}`,
-          publishedAt: data.publishedAt ? String(data.publishedAt).slice(0, 10) : "",
-          notes: String(data.notes || "").trim(),
-          apkUrl: data.apkUrl || "",
-          mirrorUrl: data.mirrorUrl || "",
-          githubUrl: data.githubUrl || "",
-          releasesUrl: data.releasesUrl || RELEASES_URL,
-          assetSize: Number(data.assetSize) || 0,
-        };
-        latestUpdateRef.value = info;
+        const info = parseReleaseResponse(res.data, currentVersion);
+        if (info.hasRelease) latestUpdateRef.value = info;
         resolve(info);
       },
       fail: (err) => {

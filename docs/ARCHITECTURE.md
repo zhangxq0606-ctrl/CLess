@@ -21,30 +21,36 @@ CLess 采用「**零框架纯 JS 核心层** + **`uni-app` Vue 3 跨端界面层
 
 | 模块 | 职责 |
 |---|---|
-| `constants.js` | 节次/周数上限（6–16 节，1–30 周）、12 套主题（6 浅 + 6 深）元数据与全局唯一常量 |
+| `constants.js` | 节次/周数上限（6–16 节，1–30 周）、存储结构版本号 `STORAGE_SCHEMA_VERSION`、12 套主题（6 浅 + 6 深）元数据与全局唯一常量 |
 | `time.js` | UTC 日历周次双向换算、周次位图编解码、三段作息生成与中文口语时间/节次换算 |
-| `engine.js` | 基准层 + 调整覆盖层周求值 `resolveWeek`、同格冲突并排分栏 `layoutDayColumns`、12 色自动避重 `pickCourseColorIndex`、导入合并与备份校验 |
+| `engine.js` | 基准层 + 调整覆盖层周求值 `resolveWeek`、结构化 `ENGINE_ERROR_CODES`、同格冲突并排分栏 `layoutDayColumns`、12 色自动避重、导入合并与备份校验 |
+| `storage-migration.js` | 本地分键存储版本化幂等迁移管线 `migrateStorageSnapshot`（与备份 `schemaVersion` 统一口径，保障跨版本无损升级） |
 | `ai-context.js` | AI 调课/轻查课/事项系统提示词、确定性双周事实上下文构建与严格 JSON 对象提取 |
-| `ai-instruction.js` | 自然语言 JSON 指令落库转换：跨周调课拆对（原周停课 + 目标周加课）、生效课表二次定位、口语撤销目标匹配与轻量事项（`kind: "event"`） |
-| `ai-orchestrator.js` | 纯逻辑多轮对话编排引擎（真多轮追问历史、跨周精确冲突预演、确认文案生成与异步闭环 `runAiTurn`） |
-| `schedule.js` | 核心层统一聚合出口（同时被根目录 `src/model.mjs` 重导出供 Node 单测使用） |
-| `importer/decoders.js` & `inflate.js` | 零依赖容器解码器：真二进制 OLE2/BIFF8/BIFF5、纯 JS `.xlsx`（DEFLATE + sharedStrings + mergeCells）、HTML 表格、SpreadsheetML XML、CSV/TSV 及纯图片表拦截 |
+| `ai-instruction.js` | 自然语言 JSON 指令按动作拆分的纯函数落库转换（跨周拆对、生效课表二次定位、口语撤销与轻量事项） |
+| `ai-orchestrator.js` | 纯逻辑多轮对话编排引擎（真多轮追问历史、跨周精确冲突预演、唯一确认视图模型 `buildConfirmViewModel` 与异步闭环 `runAiTurn`） |
+| `ai-client.js` | 零框架 AI HTTP 路由与容错传输（App 直连、PWA 同域 `/api/chat` 代理回退、`response_format` 自动降级重试） |
+| `release-meta.js` | 纯逻辑语义版本比对、体积格式化、发布元数据解析与更新日志事实源 |
+| `schedule.js` | 核心层完整聚合出口（同时被根目录 `src/model.mjs` 重导出供 Node 单测使用） |
+| `importer/decoders.js`、`decoders/` & `inflate.js` | 零依赖模块化容器解码器（按格式拆为 `common` / `ole2` / `xlsx` / `html` / `xml-csv` 五个子模块，统一输出标准二维网格与纯图片表标记） |
 | `importer/plugins/` & `registry.js` | 插件化教务表格提取注册表（内置二维周网格 `weekly-grid.js` 与清单明细表 `list-table.js`），输出课程、未识别单元格 `unparsedCells` 与局部 AI 补洞文本 |
 | `xls-parser.js` | 导入层统一聚合出口 |
 
 ### 状态与适配层（`app/src/composables/`）
 
-- `timetable.js`：Vue 3 单例 store，持久化至 `kb_settings`、`kb_bases`、`kb_adjustments`；负责系统深浅色监听、Android `Window`/`DecorView` 同步防闪底、PWA `<meta name="theme-color">` 同步与跨午夜日期刷新。
-- `ai.js`：基于 `uni.request` 的对话补全与连通性测试；支持不支持 `response_format` 时的自动降级重试；App 端永远直连，浏览器/PWA 端遇跨域受限接口时自动回退同域 `/api/chat`。
+- `timetable.js`：Vue 3 单例 store，持久化至 `kb_schema_version`、`kb_settings`、`kb_bases`、`kb_adjustments`（启动期自动走幂等迁移）。
+- `native-theme.js`：从 store 剥离的系统深浅色监听、Android `Window`/`DecorView`/状态栏染色与 PWA `<meta name="theme-color">` / 启动底色缓存桥接。
+- `useSplash.js`、`useAiDock.js`、`useAiDialog.js`：首页专属状态机拆分（开屏时序与 PWA 更新提示、底部液态胶囊/键盘跟拍与锁高、AI 多轮对话/确认抽屉与撤销条）。
+- `ai.js`：AI 编排薄适配层，胶合本地 store 配置、`core/ai-client.js` 与 `core/ai-orchestrator.js`。
 - `importer.js`：怪表纯文本全表 AI 整理与 `unparsedCells` 局部 AI 补洞。
-- `updater.js`：内置更新日志与版本检查（App 端拉取 `/dl/latest.json` 并下载覆写安装，PWA 端与 Android 通道隔离提示）。
+- `updater.js`：跨端更新检查与下载安装薄封装（复用 `core/release-meta.js` 纯逻辑）。
 - `native-picker.js` & `download-reader.js`：Android 10+ 分区存储兼容方案，全程走 SAF `content://` + `android.os.FileUtils.copy` 拷入 `_doc/` 沙盒读取（`download-reader.js` 提供 `_doc/` 扫描兜底）。
 - `key.empty.js`：开源与正式发包空密钥兜底（由 `app/vite.config.js` 在 `CLESS_RELEASE=1` 或缺失本地调试文件时自动静态映射）。
 
 ### 界面交互层（`app/src/pages/` 与 `app/src/components/`）
 
-- `pages/index/index.vue`：主周视图常驻壳，负责周课表网格、周次切换浮层、详情底抽屉、底部 AI 胶囊交互及 `onBackPress` 分层返回调度。
-- `components/ImportView.vue`、`SettingsView.vue`、`CourseEditorView.vue`：以全屏滑入组件承载多格式导入、设置子页（外观、作息、课程与调课、关于 CLess）与多时段编辑，内置统一自绘主题 `picker-view` 滚轮。
+- `App.vue`：持有 12 套主题令牌、12 色课卡变量及全站共享布局/按钮/顶栏原语（`.btn`、`.sub-topbar` 等唯一定义源），由 `scripts/check-css.mjs` 机械封死跨组件全局 CSS 撞名。
+- `pages/index/index.vue`：主周视图常驻壳，负责周课表网格布局、周次浮层、课程详情底抽屉、子页路由与 `onBackPress` 分层返回调度。
+- `components/ImportView.vue`、`CourseEditorView.vue` 与 `SettingsView.vue`（及 `components/settings/` 下主题、AI 配置、课程与调课、关于 CLess 四个子面板）：以全屏滑入组件承载次级界面，内置统一自绘主题 `picker-view` 滚轮。
 
 ---
 

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
 import {
   MAX_SECTIONS_COUNT,
+  STORAGE_SCHEMA_VERSION,
   ENGINE_ERROR_CODES,
   makeWeeks,
   bitmapFor,
@@ -41,8 +42,16 @@ import {
   buildAiScheduleContext,
   extractJsonObject,
   buildAiMessages,
+  buildConfirmViewModel,
   evaluateAiInstruction,
   runAiTurn,
+  migrateStorageSnapshot,
+  requestChatCompletion,
+  requestJsonChatCompletion,
+  normalizeVer,
+  compareSemver,
+  formatBytesLabel,
+  parseReleaseResponse,
 } from "./model.mjs";
 
 const SETTINGS = { startDate: "2026-09-07", totalWeeks: 18, sectionsCount: 12, sections: generateSectionsFromRule(undefined, 12) };
@@ -1227,6 +1236,213 @@ await (async () => {
     globalThis.fetch = origFetch;
   }
 })();
+
+check("确认视图模型：单条调课/跨周拆对/新增事项/对调/撤销统一出口", () => {
+  const resResched = evaluateAiInstruction(
+    {
+      action: "reschedule",
+      target: { course: "计算机网络", weekday: 3, section: "3-4节" },
+      change: { new_weekday: 5, new_section: "5-6节", new_location: "B302", new_week_scope: "this_week_only" },
+    },
+    { bases: BASES, adjustments: [], settings: SETTINGS, viewWeek: 5 }
+  );
+  eq(resResched.status, "confirm", "普通调课应进入 confirm");
+  eq(resResched.confirmView.eyebrow, "调整课程", "eyebrow 应为调整课程");
+  eq(resResched.confirmView.title, "计算机网络", "title 应匹配原课程名");
+  eq(resResched.confirmView.timeText, "周五 第5-6节", "时段文案应一致");
+  eq(resResched.confirmView.location, "B302", "地点应透出");
+
+  const resEvent = evaluateAiInstruction(
+    {
+      action: "add",
+      kind: "event",
+      target: { course: "开源分享讲座", weekday: 4 },
+      change: { new_weekday: 4, new_section: "9-10节", new_location: "学术报告厅", new_week_scope: "this_week_only" },
+    },
+    { bases: BASES, adjustments: [], settings: SETTINGS, viewWeek: 5 }
+  );
+  eq(resEvent.confirmView.eyebrow, "新增事项", "事项 eyebrow 应为新增事项");
+  eq(resEvent.confirmView.isEvent, true, "事项标记应为 true");
+
+  const resCross = evaluateAiInstruction(
+    {
+      action: "reschedule",
+      target: { course: "计算机网络", date: "2026-09-09" },
+      change: { new_date: "2026-09-18", new_section: "5-6节", new_location: "C105", new_week_scope: "this_week_only" },
+    },
+    { bases: BASES, adjustments: [], settings: SETTINGS, viewWeek: 1 }
+  );
+  eq(resCross.confirmView.eyebrow, "跨周调课", "跨周拆对应识别为跨周调课");
+  eq(resCross.confirmView.scopeText, "第 1 周调至第 2 周", "跨周范围文案应精准");
+
+  const revVm = buildConfirmViewModel(
+    { isRevert: true, revertIds: ["a1", "a2"], lines: ["撤销：调课1", "撤销：调课2"] },
+    BASES,
+    [],
+    SETTINGS
+  );
+  eq(revVm.eyebrow, "确认撤销", "撤销视图模型 eyebrow 正确");
+  eq(revVm.title, "撤销 2 条记录", "多条撤销应显示条数");
+});
+
+check("存储版本迁移层：老数据升级、脏数据清洗与幂等重跑", () => {
+  const legacy = migrateStorageSnapshot({
+    schemaVersion: null,
+    settings: { totalWeeks: 20, darkTheme: "obsidian" },
+    bases: [
+      { course: "线性代数", weekday: 2, startSection: 1, endSection: 2, weeks: [1, 2, 3] },
+      null,
+    ],
+    adjustments: [
+      { id: "a1", type: "cancel", status: "active", anchorWeek: 2, scope: { kind: "this_week_only" }, target: { sessionId: "b1" }, change: {} },
+      { id: "bad", type: "unknown", status: "active", anchorWeek: 2, scope: { kind: "this_week_only" } },
+    ],
+  });
+  eq(legacy.migrated, true, "无 schemaVersion 的老存储应触发升级标记");
+  eq(legacy.schemaVersion, STORAGE_SCHEMA_VERSION, "升级后版本号应等于最新常量");
+  eq(legacy.settings.darkTheme, "starry", "旧 obsidian 主题应自动迁移");
+  eq(legacy.bases.length, 1, "null 脏课程项应被过滤");
+  eq(legacy.bases[0].source, "import", "缺省 source 应补全为 import");
+  eq(legacy.bases[0].kind, "course", "缺省 kind 应补全为 course");
+  eq(legacy.bases[0].weeks.slice(0, 4), "1110", "数组周次应规范为位图");
+  eq(legacy.adjustments.length, 1, "非法类型调整记录应被过滤");
+
+  const rerun = migrateStorageSnapshot({
+    schemaVersion: legacy.schemaVersion,
+    settings: legacy.settings,
+    bases: legacy.bases,
+    adjustments: legacy.adjustments,
+  });
+  eq(rerun.migrated, false, "已是最新版本重跑迁移应幂等且 migrated=false");
+
+  const backupObj = JSON.parse(exportBackupPayload(legacy.settings, legacy.bases, legacy.adjustments));
+  eq(backupObj.schemaVersion, STORAGE_SCHEMA_VERSION, "备份导出版本号应与存储迁移版本号一致");
+});
+
+await (async () => {
+  const testName = "AI 传输适配层：App 直连、PWA 代理回退、response_format 降级与非 JSON 抛错";
+  try {
+    const calls = [];
+    // 1. App 端永远直连
+    await requestChatCompletion(
+      { apiKey: "sk-fake", apiBase: "https://api.deepseek.com", model: "deepseek-chat" },
+      { model: "deepseek-chat", messages: [{ role: "user", content: "hi" }] },
+      1000,
+      {
+        isPwa: false,
+        send: async (url, header) => { calls.push({ url, header }); return { choices: [{ message: { content: "{}" } }] }; },
+      }
+    );
+    eq(calls[0].url, "https://api.deepseek.com/chat/completions", "App 端应直连上游地址");
+    eq(calls[0].header["X-CLess-Target"], undefined, "App 端不应带代理头");
+
+    // 2. PWA 端对 api.deepseek.com 直接走同域 /api/chat
+    const pwaCalls = [];
+    await requestChatCompletion(
+      { apiKey: "sk-fake", apiBase: "https://api.deepseek.com", model: "deepseek-chat" },
+      { model: "deepseek-chat", messages: [{ role: "user", content: "hi" }] },
+      1000,
+      {
+        isPwa: true,
+        send: async (url, header) => { pwaCalls.push({ url, header }); return { ok: true }; },
+      }
+    );
+    eq(pwaCalls[0].url, "/api/chat", "PWA 访问禁 CORS 官方域名应直接走同域代理");
+    eq(pwaCalls[0].header["X-CLess-Target"], "https://api.deepseek.com/chat/completions", "代理头应携带完整目标 URL");
+
+    // 3. PWA 端其他域名先直连，遇网络跨域失败自动回退同域代理
+    const fbCalls = [];
+    await requestChatCompletion(
+      { apiKey: "sk-fake", apiBase: "https://api.custom.example/v1", model: "m" },
+      { model: "m", messages: [{ role: "user", content: "hi" }] },
+      1000,
+      {
+        isPwa: true,
+        send: async (url) => {
+          fbCalls.push(url);
+          if (fbCalls.length === 1) {
+            const e = new Error("CORS fail");
+            e.isNetworkFail = true;
+            throw e;
+          }
+          return { ok: true };
+        },
+      }
+    );
+    eq(fbCalls, ["https://api.custom.example/v1/chat/completions", "/api/chat"], "第三方域名直连失败后应回退同域代理");
+
+    // 4. 不支持 response_format 时 400 自动剥离重发
+    const retryBodies = [];
+    const parsed = await requestJsonChatCompletion(
+      { apiKey: "sk-fake", apiBase: "https://api.custom.example/v1", model: "m" },
+      { model: "m", messages: [{ role: "user", content: "hi" }] },
+      1000,
+      {
+        isPwa: false,
+        send: async (_url, _header, body) => {
+          retryBodies.push(Boolean(body.response_format));
+          if (retryBodies.length === 1) {
+            const err = new Error("API 400: unsupported parameter response_format");
+            err.status = 400;
+            throw err;
+          }
+          return { choices: [{ message: { content: "{\"action\":\"query\",\"reply\":\"明天无课\"}" } }] };
+        },
+      }
+    );
+    eq(retryBodies, [true, false], "遇 response_format 400 应剥离该字段重试一次");
+    eq(parsed.reply, "明天无课", "重试返回 JSON 应正确解析");
+
+    // 5. 空字符串与非 JSON 文本显式抛错
+    let emptyCode = null;
+    try {
+      await requestJsonChatCompletion(
+        { apiKey: "sk-fake", apiBase: "https://api.custom.example/v1", model: "m" },
+        { model: "m", messages: [] },
+        1000,
+        { isPwa: false, send: async () => "   " }
+      );
+    } catch (e) { emptyCode = e.code; }
+    eq(emptyCode, "EMPTY_AI_RESPONSE", "空文本响应必须抛出 EMPTY_AI_RESPONSE");
+
+    let badJsonCode = null;
+    try {
+      await requestJsonChatCompletion(
+        { apiKey: "sk-fake", apiBase: "https://api.custom.example/v1", model: "m" },
+        { model: "m", messages: [] },
+        1000,
+        { isPwa: false, send: async () => "<html>502 Bad Gateway</html>" }
+      );
+    } catch (e) { badJsonCode = e.code; }
+    eq(badJsonCode, "INVALID_AI_RESPONSE", "非 JSON 文本响应必须抛出 INVALID_AI_RESPONSE");
+
+    pass++;
+    console.log(`通过  ${testName}`);
+  } catch (e) {
+    fail++;
+    console.log(`失败  ${testName}\n      ${e.message}`);
+  }
+})();
+
+check("版本更新元数据层：语义版本比对、体积格式化与发布响应解析", () => {
+  eq(normalizeVer("v0.1.2"), "0.1.2", "normalizeVer 应去除前缀 v");
+  eq(compareSemver("0.1.3", "0.1.2"), 1, "0.1.3 > 0.1.2");
+  eq(compareSemver("v0.1.2", "0.1.2"), 0, "同版本返回 0");
+  eq(compareSemver("0.1.2", "0.2.0"), -1, "0.1.2 < 0.2.0");
+  eq(formatBytesLabel(15414067), "14.7 MB", "MB 体积格式化准确");
+  eq(formatBytesLabel(512000), "500 KB", "KB 体积格式化准确");
+
+  const up = parseReleaseResponse({ version: "0.1.3", apkUrl: "https://cless.captainxq.me/dl/v0.1.3/CLess.apk", assetSize: 15000000 }, "v0.1.2");
+  eq(up.hasRelease, true, "有效发布响应 hasRelease=true");
+  eq(up.hasUpdate, true, "高于当前版本 hasUpdate=true");
+  eq(up.tag, "v0.1.3", "缺省 tag 自动补 v 前缀");
+
+  const same = parseReleaseResponse({ version: "0.1.2" }, "v0.1.2");
+  eq(same.hasUpdate, false, "同版本不应提示更新");
+
+  const empty = parseReleaseResponse({}, "v0.1.2");
+  eq(empty.hasRelease, false, "空版本字段应返回 hasRelease=false");
+});
 
 console.log(`\n结果: ${pass} 通过 / ${fail} 失败`);
 if (fail > 0) process.exit(1);

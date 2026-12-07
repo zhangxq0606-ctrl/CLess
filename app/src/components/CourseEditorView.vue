@@ -12,11 +12,11 @@
       <view class="ed-body">
         <!-- 核心：课程名称 + 上课地点（无框直接落背景） -->
         <view class="line-row name-row">
-          <view class="ico-box acc">
+          <view class="ce-ico-box acc">
             <view class="kb-ico kb-ico-book"></view>
           </view>
           <input
-            class="line-inp"
+            class="ce-line-inp"
             :value="courseName"
             @input="courseName = $event.detail.value"
             placeholder="课程名称"
@@ -27,11 +27,11 @@
         <!-- 已有课程点选快捷入口已按船长要求移除：课程名一律手填 -->
 
         <view class="line-row">
-          <view class="ico-box acc">
+          <view class="ce-ico-box acc">
             <view class="kb-ico kb-ico-pin"></view>
           </view>
           <input
-            class="line-inp"
+            class="ce-line-inp"
             :value="location"
             @input="location = $event.detail.value"
             placeholder="上课地点"
@@ -42,7 +42,7 @@
         <!-- 时间段（支持多时段拆分不同周次与时间） -->
         <view class="sec-split">
           <view class="sec-head">
-            <text class="sec-lbl">时间段</text>
+            <text class="ce-sec-lbl">时间段</text>
             <text class="sec-add" @click="addTimeSlot">+ 添加时段</text>
           </view>
 
@@ -52,16 +52,16 @@
               <text class="slot-del" @click="removeSlot(idx)">删除</text>
             </view>
 
-            <view class="line-row tap-row" @click="openWeekModal(idx)">
-              <view class="ico-box">
+            <view class="line-row ce-tap-row" @click="openWeekModal(idx)">
+              <view class="ce-ico-box">
                 <view class="kb-ico kb-ico-cal"></view>
               </view>
               <text class="row-val-main">{{ formatWeeksText(slot.weekNums) || "选择周数" }}</text>
               <text class="row-chevron">›</text>
             </view>
 
-            <view class="line-row tap-row" @click="openTimeModal(idx)">
-              <view class="ico-box">
+            <view class="line-row ce-tap-row" @click="openTimeModal(idx)">
+              <view class="ce-ico-box">
                 <view class="kb-ico kb-ico-clock"></view>
               </view>
               <text class="row-val-main">{{ WEEK_NAMES[slot.weekday - 1] }} · 第{{ slot.startSection }}-{{ slot.endSection }}节</text>
@@ -72,8 +72,8 @@
 
         <!-- 选填区默认折叠；折叠行伪行化：与其他行同语言，色点复用配色预览 -->
         <view class="sec-split opt-wrap">
-          <view class="line-row tap-row fold-row" @click="optOpen = !optOpen">
-            <view class="ico-box">
+          <view class="line-row ce-tap-row fold-row" @click="optOpen = !optOpen">
+            <view class="ce-ico-box">
               <view class="color-dot-lead" :class="'c-' + previewColorIndex"></view>
             </view>
             <text class="fold-title">配色 · 授课老师 · 备注</text>
@@ -83,20 +83,20 @@
           </view>
 
           <view v-if="optOpen" class="opt-body">
-            <view class="line-row tap-row" @click="colorModalOpen = true">
-              <view class="ico-box">
+            <view class="line-row ce-tap-row" @click="colorModalOpen = true">
+              <view class="ce-ico-box">
                 <view class="color-dot-lead" :class="'c-' + previewColorIndex"></view>
               </view>
               <text class="row-val-sub">卡片配色</text>
               <text class="row-right">{{ customColorIndex === null ? "自动避重" : "已自选" }} ›</text>
             </view>
             <view class="line-row">
-              <view class="ico-box"><view class="kb-ico kb-ico-user"></view></view>
-              <input class="line-inp" :value="teacher" @input="teacher = $event.detail.value" placeholder="授课老师（选填）" />
+              <view class="ce-ico-box"><view class="kb-ico kb-ico-user"></view></view>
+              <input class="ce-line-inp" :value="teacher" @input="teacher = $event.detail.value" placeholder="授课老师（选填）" />
             </view>
             <view class="line-row">
-              <view class="ico-box"><view class="kb-ico kb-ico-note"></view></view>
-              <input class="line-inp" :value="note" @input="note = $event.detail.value" placeholder="备注（选填）" />
+              <view class="ce-ico-box"><view class="kb-ico kb-ico-note"></view></view>
+              <input class="ce-line-inp" :value="note" @input="note = $event.detail.value" placeholder="备注（选填）" />
             </view>
           </view>
         </view>
@@ -542,9 +542,9 @@ defineExpose({
   padding: 26rpx 0;
 }
 .name-row { padding-top: 16rpx; }
-.tap-row:active { opacity: 0.65; }
+.ce-tap-row:active { opacity: 0.65; }
 
-.ico-box {
+.ce-ico-box {
   width: 38rpx;
   height: 38rpx;
   flex-shrink: 0;
@@ -553,11 +553,11 @@ defineExpose({
   justify-content: center;
   color: var(--kb-text-muted);
 }
-.ico-box.acc {
+.ce-ico-box.acc {
   color: var(--kb-accent);
 }
 
-.line-inp {
+.ce-line-inp {
   flex: 1;
   font-size: 28rpx;
   height: 56rpx;
@@ -577,7 +577,7 @@ defineExpose({
   align-items: center;
   margin-bottom: 6rpx;
 }
-.sec-lbl { font-size: 23rpx; color: var(--kb-text-muted); font-weight: 500; }
+.ce-sec-lbl { font-size: 23rpx; color: var(--kb-text-muted); font-weight: 500; }
 .sec-add { font-size: 24rpx; color: var(--kb-accent); font-weight: 600; padding: 4rpx 0; }
 
 .slot-group.multi {

@@ -39,6 +39,16 @@ function parseWeekdayNumber(v) {
   return Number.isInteger(n) && n >= 1 && n <= 7 ? n : null;
 }
 
+function normCourseName(x) {
+  return String(x || "").replace(/[课\s()（）]/g, "").toLowerCase();
+}
+
+function isSubsequence(needle, hay) {
+  let i = 0;
+  for (const ch of hay) if (ch === needle[i]) i++;
+  return i === needle.length;
+}
+
 const EVENT_HINT_RE = /(讲座|报告会?|宣讲会?|沙龙|论坛|研讨会?|会议|例会|开会|组会|小组讨论|讨论会?|答辩|面试|笔试|考试|测验|期中|期末|补考|班会|活动|聚餐|社团|排练|值班|志愿|打卡|自习|约见|预约)/;
 
 export function inferEntryKind(ins) {
@@ -163,24 +173,18 @@ export function buildEffectiveCandidates(bases, adjustments, settings, scope, an
 
 // ---------- AI 候选匹配 ----------
 export function matchTargetCandidates(candidates, target) {
-  const norm = (x) => String(x || "").replace(/[课\s()（）]/g, "").toLowerCase();
-  const isSubseq = (needle, hay) => {
-    let i = 0;
-    for (const ch of hay) if (ch === needle[i]) i++;
-    return i === needle.length;
-  };
-  const said = norm(target?.course);
+  const said = normCourseName(target?.course);
   const list = Array.isArray(candidates) ? candidates : [];
   let cands = [];
 
   if (said) {
     const subHits = list.filter(b => {
-      const name = norm(b.course);
+      const name = normCourseName(b.course);
       return name.includes(said) || said.includes(name);
     });
     cands = subHits.length > 0
       ? subHits
-      : list.filter(b => said.length >= 2 && isSubseq(said, norm(b.course)));
+      : list.filter(b => said.length >= 2 && isSubsequence(said, normCourseName(b.course)));
     // 泛称兜底：用户说「那个讲座/临时事项/那个活动」时，若仅命中 event 类型则按类型匹配
     if (cands.length === 0 && /^(讲座|事项|临时事项|活动|会议|考试)$/.test(said)) {
       cands = list.filter(b => b.kind === "event" || String(b.id || "").startsWith("add:"));
@@ -226,13 +230,7 @@ function resolveRevertTargets(ins, bases, adjustments, settings, currentWeek) {
   }
 
   const baseById = new Map((bases || []).map(b => [b.id, b]));
-  const norm = (x) => String(x || "").replace(/[课\s()（）]/g, "").toLowerCase();
-  const isSubseq = (needle, hay) => {
-    let i = 0;
-    for (const ch of hay) if (ch === needle[i]) i++;
-    return i === needle.length;
-  };
-  const said = norm(t.course);
+  const said = normCourseName(t.course);
   const wd = parseWeekdayNumber(t.weekday);
 
   const labelOf = (a) => {
@@ -248,8 +246,8 @@ function resolveRevertTargets(ins, bases, adjustments, settings, currentWeek) {
 
   let matched = actives.filter(a => {
     const info = labelOf(a);
-    const name = norm(info.course);
-    const nameOk = !said || (name && (name.includes(said) || said.includes(name) || (said.length >= 2 && isSubseq(said, name))));
+    const name = normCourseName(info.course);
+    const nameOk = !said || (name && (name.includes(said) || said.includes(name) || (said.length >= 2 && isSubsequence(said, name))));
     const wdOk = !wd || info.weekday === wd || a.change?.weekday === wd;
     return nameOk && wdOk;
   });
@@ -325,29 +323,8 @@ export function summarizeAdjustmentBrief(adj, bases, adjustments, settings) {
   return `调课:${course}→${wd}${sec}${loc}(${scopeText},共${weeksArrayFromBitmap(effectiveWeeks(adj, totalWeeks)).length}周)`;
 }
 
-// ---------- AI 指令落库转换 ----------
-export function buildAdjustmentFromInstruction(
-  ins,
-  bases,
-  settings,
-  currentWeek,
-  pickedTargetId = null,
-  pickedSwapId = null,
-  adjustments = []
-) {
-  if (!ins || typeof ins !== "object") return { error: "指令格式无效" };
-  if (ins.action === "query") {
-    return { isQuery: true, reply: String(ins.reply || "").trim() || "暂未查到相关课表信息" };
-  }
-  if (ins.action === "revert") {
-    if (pickedTargetId) {
-      const hit = (adjustments || []).find(a => a && a.status === "active" && a.id === pickedTargetId);
-      if (!hit) return { error: "该调课记录已撤销或不存在" };
-      return { isRevert: true, revertIds: [hit.id], revertTargets: [hit] };
-    }
-    return resolveRevertTargets(ins, bases, adjustments, settings, currentWeek);
-  }
-
+// ---------- AI 指令落库转换（按动作职责拆分为独立纯函数） ----------
+function resolveInstructionContext(ins, settings, currentWeek) {
   const t = { ...(ins.target || {}) };
   const c = { ...(ins.change || {}) };
   const totalWeeks = settings.totalWeeks;
@@ -385,42 +362,46 @@ export function buildAdjustmentFromInstruction(
 
   const anchorWeek = srcDateInfo ? srcDateInfo.week : currentWeek;
   const newWeekday = parseWeekdayNumber(c.new_weekday) ?? (ins.action === "add" ? parseWeekdayNumber(t.weekday) : null);
+  return { t, c, totalWeeks, srcDateInfo, dstDateInfo, scope, anchorWeek, newWeekday };
+}
 
-  if (ins.action === "add") {
-    const entryKind = inferEntryKind(ins);
-    const title = String(t.course || "").trim();
-    if (!title || !newWeekday) return { error: entryKind === "event" ? "新增事项缺少名称或有效星期" : "新增课程缺少课程名或有效星期" };
-    const sectionInput = c.new_section || t.section;
-    const sec = sectionsFromTime(sectionInput, settings.sections);
-    const numStart = parseSectionRange(sectionInput, false);
-    const numEnd = parseSectionRange(sectionInput, true);
-    const period = !sec && numStart === null ? sectionsFromPeriod(sectionInput, settings) : null;
-    const s1 = clampInt(
-      sec ? sec[0] : (numStart ?? period?.[0] ?? 1),
-      1, settings.sectionsCount, 1
-    );
-    const s2 = clampInt(
-      sec ? sec[1] : (numEnd ?? (period ? Math.min(period[1], s1 + 1) : Math.min(s1 + 1, settings.sectionsCount))),
-      s1, settings.sectionsCount, s1
-    );
-    const loc = String(c.new_location || t.location || "").trim() || null;
-    const note = String(c.note || t.note || "").trim();
-    const targetObj = { course: title, kind: entryKind };
-    if (note) targetObj.note = note;
-    return {
-      adjustment: {
-        id: nextAdjId(),
-        type: "add",
-        status: "active",
-        anchorWeek: dstDateInfo ? dstDateInfo.week : anchorWeek,
-        scope,
-        target: targetObj,
-        change: { weekday: newWeekday, startSection: s1, endSection: Math.max(s1, s2), location: loc, kind: entryKind },
-      },
-    };
-  }
+function buildAddAdjustment(ins, ctx, settings) {
+  const { t, c, dstDateInfo, scope, anchorWeek, newWeekday } = ctx;
+  const entryKind = inferEntryKind(ins);
+  const title = String(t.course || "").trim();
+  if (!title || !newWeekday) return { error: entryKind === "event" ? "新增事项缺少名称或有效星期" : "新增课程缺少课程名或有效星期" };
+  const sectionInput = c.new_section || t.section;
+  const sec = sectionsFromTime(sectionInput, settings.sections);
+  const numStart = parseSectionRange(sectionInput, false);
+  const numEnd = parseSectionRange(sectionInput, true);
+  const period = !sec && numStart === null ? sectionsFromPeriod(sectionInput, settings) : null;
+  const s1 = clampInt(
+    sec ? sec[0] : (numStart ?? period?.[0] ?? 1),
+    1, settings.sectionsCount, 1
+  );
+  const s2 = clampInt(
+    sec ? sec[1] : (numEnd ?? (period ? Math.min(period[1], s1 + 1) : Math.min(s1 + 1, settings.sectionsCount))),
+    s1, settings.sectionsCount, s1
+  );
+  const loc = String(c.new_location || t.location || "").trim() || null;
+  const note = String(c.note || t.note || "").trim();
+  const targetObj = { course: title, kind: entryKind };
+  if (note) targetObj.note = note;
+  return {
+    adjustment: {
+      id: nextAdjId(),
+      type: "add",
+      status: "active",
+      anchorWeek: dstDateInfo ? dstDateInfo.week : anchorWeek,
+      scope,
+      target: targetObj,
+      change: { weekday: newWeekday, startSection: s1, endSection: Math.max(s1, s2), location: loc, kind: entryKind },
+    },
+  };
+}
 
-  // 构建包含已生效调整与临时加课的候选池（兼容无 adjustments 时退化为 bases 行为）
+function resolveTargetCandidatePool(ctx, bases, adjustments, settings, pickedTargetId) {
+  const { t, totalWeeks, scope, anchorWeek } = ctx;
   const hasActiveAdj = Array.isArray(adjustments) && adjustments.some(a => a && a.status === "active");
   const { activeCandidates, allCandidates } = hasActiveAdj
     ? buildEffectiveCandidates(bases, adjustments, settings, scope, anchorWeek)
@@ -429,152 +410,199 @@ export function buildAdjustmentFromInstruction(
         allCandidates: bases || [],
       };
 
-  let target = pickedTargetId ? allCandidates.find(b => b.id === pickedTargetId) : null;
-  if (!target) {
-    let cands = matchTargetCandidates(activeCandidates, t);
-    if (cands.length === 0) {
-      const anyCands = matchTargetCandidates(allCandidates, t);
-      if (anyCands.length === 0) return { error: `课表里没找到「${t.course || "该课程"}」` };
-      return { error: `「${anyCands[0].course}」在目标周次内没有课` };
+  const picked = pickedTargetId ? allCandidates.find(b => b.id === pickedTargetId) : null;
+  if (picked) return { target: picked, activeCandidates, allCandidates };
+
+  const cands = matchTargetCandidates(activeCandidates, t);
+  if (cands.length === 0) {
+    const anyCands = matchTargetCandidates(allCandidates, t);
+    if (anyCands.length === 0) return { error: `课表里没找到「${t.course || "该课程"}」` };
+    return { error: `「${anyCands[0].course}」在目标周次内没有课` };
+  }
+  if (cands.length > 1) return { needPickTarget: cands };
+  return { target: cands[0], activeCandidates, allCandidates };
+}
+
+function computeRescheduleSections(c, ins, target, settings) {
+  const rawShift = Number(c.section_shift);
+  const shift = Number.isInteger(rawShift) && rawShift !== 0
+    ? rawShift
+    : (parseRelativeSectionShift(c.new_section) ?? parseRelativeSectionShift(ins.originalPhrase));
+  const hasNewSection = Boolean(String(c.new_section || "").trim());
+
+  const span = Math.max(0, (target.endSection || 1) - (target.startSection || 1));
+  if (shift && !sectionsFromTime(c.new_section, settings.sections) && parseSectionRange(c.new_section, false) === null) {
+    const shiftedStart = (target.startSection || 1) + shift;
+    const shiftedEnd = (target.endSection || target.startSection || 1) + shift;
+    if (shiftedStart < 1 || shiftedEnd > settings.sectionsCount) {
+      return { error: `平移后超出每日 1-${settings.sectionsCount} 节范围，请指定具体节次` };
     }
-    if (cands.length > 1) return { needPickTarget: cands };
-    target = cands[0];
+    return { s1: shiftedStart, s2: shiftedEnd, shift, hasNewSection };
   }
 
+  const sec = sectionsFromTime(c.new_section, settings.sections);
+  const numStart = parseSectionRange(c.new_section, false);
+  const numEnd = parseSectionRange(c.new_section, true);
+  const period = !sec && numStart === null ? sectionsFromPeriod(c.new_section, settings) : null;
+  const singleInput = sec
+    ? sec[0] === sec[1]
+    : (normalizeChineseSectionNums(c.new_section || "").match(/\d+/g)?.length === 1) || Boolean(period);
+  const s1 = clampInt(sec ? sec[0] : (numStart ?? period?.[0] ?? target.startSection), 1, settings.sectionsCount, target.startSection || 1);
+  const rawS2 = clampInt(sec ? sec[1] : (numEnd ?? period?.[1] ?? target.endSection), s1, settings.sectionsCount, target.endSection || s1);
+  const s2 = singleInput && span > 0
+    ? Math.min(period ? period[1] : settings.sectionsCount, s1 + span)
+    : Math.max(s1, rawS2);
+  return { s1, s2, shift, hasNewSection };
+}
+
+function buildRescheduleAdjustment(ins, target, ctx, settings) {
+  const { c, totalWeeks, srcDateInfo, dstDateInfo, scope, anchorWeek, newWeekday } = ctx;
+  const secRes = computeRescheduleSections(c, ins, target, settings);
+  if (secRes.error) return { error: secRes.error };
+
+  const hasNewLoc = Boolean(String(c.new_location || "").trim());
+  if (newWeekday === null && !secRes.hasNewSection && !hasNewLoc && !dstDateInfo && !secRes.shift) {
+    return { error: "请补充要改到的星期、节次或教室" };
+  }
+
+  // 跨周调课（源日期与目标日期不在同一周）：拆为原周 cancel + 目标周 add 两条标准原子调整
+  if (srcDateInfo && dstDateInfo && srcDateInfo.week !== dstDateInfo.week && c.new_week_scope !== "from_now_on") {
+    const entryKind = VALID_ENTRY_KINDS.has(target.kind) ? target.kind : "course";
+    const cancelAdj = {
+      id: nextAdjId(),
+      type: "cancel",
+      status: "active",
+      anchorWeek: srcDateInfo.week,
+      scope: { kind: "specific_weeks", weeks: makeWeeksClamped(totalWeeks, [srcDateInfo.week]) },
+      target: { sessionId: target.id },
+      change: {},
+    };
+    const addAdj = {
+      id: nextAdjId(),
+      type: "add",
+      status: "active",
+      anchorWeek: dstDateInfo.week,
+      scope: { kind: "specific_weeks", weeks: makeWeeksClamped(totalWeeks, [dstDateInfo.week]) },
+      target: { course: target.course, teacher: target.teacher || "", note: target.note || "", kind: entryKind },
+      change: {
+        weekday: dstDateInfo.weekday,
+        startSection: secRes.s1,
+        endSection: secRes.s2,
+        location: c.new_location || target.location || null,
+        kind: entryKind,
+      },
+    };
+    return { adjustments: [cancelAdj, addAdj] };
+  }
+
+  return {
+    adjustment: {
+      id: nextAdjId(),
+      type: "reschedule",
+      status: "active",
+      anchorWeek,
+      scope,
+      target: { sessionId: target.id },
+      change: {
+        weekday: newWeekday || target.weekday,
+        startSection: secRes.s1,
+        endSection: secRes.s2,
+        location: c.new_location || null,
+      },
+    },
+  };
+}
+
+function buildSwapAdjustment(target, ctx, activeCandidates, allCandidates, settings, pickedSwapId) {
+  const { c, scope, anchorWeek, newWeekday } = ctx;
+  let swapWith = pickedSwapId ? allCandidates.find(b => b.id === pickedSwapId) : null;
+  if (!swapWith) {
+    const sec = sectionsFromTime(c.new_section, settings.sections);
+    const s1 = sec ? sec[0] : parseSectionRange(c.new_section, false);
+    const period = !sec && s1 === null ? sectionsFromPeriod(c.new_section, settings) : null;
+    const wd = newWeekday;
+    const filterSwap = (pool) => pool.filter(b =>
+      b.id !== target.id &&
+      (!wd || b.weekday === wd) &&
+      (!s1 || (b.startSection <= s1 && s1 <= b.endSection)) &&
+      (!period || (b.startSection <= period[1] && period[0] <= b.endSection))
+    );
+    const swapCands = filterSwap(activeCandidates);
+    if (swapCands.length === 0) {
+      const allSwaps = filterSwap(allCandidates);
+      if (allSwaps.length === 0) return { error: "找不到要对调的另一门课程，请补充对方的星期或节次" };
+      return { error: `「${allSwaps[0].course}」在目标周次内没有课，无法对调` };
+    }
+    if (swapCands.length > 1) return { needPickSwap: swapCands, pickedTarget: target };
+    swapWith = swapCands[0];
+  }
+  return {
+    adjustment: {
+      id: nextAdjId(),
+      type: "swap",
+      status: "active",
+      anchorWeek,
+      scope,
+      target: { sessionId: target.id },
+      swapWith: { sessionId: swapWith.id },
+      change: {},
+    },
+  };
+}
+
+export function buildAdjustmentFromInstruction(
+  ins,
+  bases,
+  settings,
+  currentWeek,
+  pickedTargetId = null,
+  pickedSwapId = null,
+  adjustments = []
+) {
+  if (!ins || typeof ins !== "object") return { error: "指令格式无效" };
+  if (ins.action === "query") {
+    return { isQuery: true, reply: String(ins.reply || "").trim() || "暂未查到相关课表信息" };
+  }
+  if (ins.action === "revert") {
+    if (pickedTargetId) {
+      const hit = (adjustments || []).find(a => a && a.status === "active" && a.id === pickedTargetId);
+      if (!hit) return { error: "该调课记录已撤销或不存在" };
+      return { isRevert: true, revertIds: [hit.id], revertTargets: [hit] };
+    }
+    return resolveRevertTargets(ins, bases, adjustments, settings, currentWeek);
+  }
+
+  const ctx = resolveInstructionContext(ins, settings, currentWeek);
+  if (ctx.error) return { error: ctx.error };
+
+  if (ins.action === "add") {
+    return buildAddAdjustment(ins, ctx, settings);
+  }
+
+  const targetRes = resolveTargetCandidatePool(ctx, bases, adjustments, settings, pickedTargetId);
+  if (targetRes.error) return { error: targetRes.error };
+  if (targetRes.needPickTarget) return { needPickTarget: targetRes.needPickTarget };
+
+  const { target, activeCandidates, allCandidates } = targetRes;
   if (ins.action === "cancel") {
     return {
       adjustment: {
         id: nextAdjId(),
         type: "cancel",
         status: "active",
-        anchorWeek,
-        scope,
+        anchorWeek: ctx.anchorWeek,
+        scope: ctx.scope,
         target: { sessionId: target.id },
         change: {},
       },
     };
   }
-
   if (ins.action === "reschedule") {
-    const rawShift = Number(c.section_shift);
-    const shift = Number.isInteger(rawShift) && rawShift !== 0
-      ? rawShift
-      : (parseRelativeSectionShift(c.new_section) ?? parseRelativeSectionShift(ins.originalPhrase));
-    const hasNewSection = Boolean(String(c.new_section || "").trim());
-    const hasNewLoc = Boolean(String(c.new_location || "").trim());
-    if (newWeekday === null && !hasNewSection && !hasNewLoc && !dstDateInfo && !shift) {
-      return { error: "请补充要改到的星期、节次或教室" };
-    }
-
-    const span = Math.max(0, (target.endSection || 1) - (target.startSection || 1));
-    let s1, s2;
-    if (shift && !sectionsFromTime(c.new_section, settings.sections) && parseSectionRange(c.new_section, false) === null) {
-      const shiftedStart = (target.startSection || 1) + shift;
-      const shiftedEnd = (target.endSection || target.startSection || 1) + shift;
-      if (shiftedStart < 1 || shiftedEnd > settings.sectionsCount) {
-        return { error: `平移后超出每日 1-${settings.sectionsCount} 节范围，请指定具体节次` };
-      }
-      s1 = shiftedStart;
-      s2 = shiftedEnd;
-    } else {
-      const sec = sectionsFromTime(c.new_section, settings.sections);
-      const numStart = parseSectionRange(c.new_section, false);
-      const numEnd = parseSectionRange(c.new_section, true);
-      const period = !sec && numStart === null ? sectionsFromPeriod(c.new_section, settings) : null;
-      const singleInput = sec
-        ? sec[0] === sec[1]
-        : (normalizeChineseSectionNums(c.new_section || "").match(/\d+/g)?.length === 1) || Boolean(period);
-      s1 = clampInt(sec ? sec[0] : (numStart ?? period?.[0] ?? target.startSection), 1, settings.sectionsCount, target.startSection || 1);
-      const rawS2 = clampInt(sec ? sec[1] : (numEnd ?? period?.[1] ?? target.endSection), s1, settings.sectionsCount, target.endSection || s1);
-      s2 = singleInput && span > 0
-        ? Math.min(period ? period[1] : settings.sectionsCount, s1 + span)
-        : Math.max(s1, rawS2);
-    }
-
-    // 跨周调课（源日期与目标日期不在同一周）：拆为原周 cancel + 目标周 add 两条标准原子调整
-    if (srcDateInfo && dstDateInfo && srcDateInfo.week !== dstDateInfo.week && c.new_week_scope !== "from_now_on") {
-      const entryKind = VALID_ENTRY_KINDS.has(target.kind) ? target.kind : "course";
-      const cancelAdj = {
-        id: nextAdjId(),
-        type: "cancel",
-        status: "active",
-        anchorWeek: srcDateInfo.week,
-        scope: { kind: "specific_weeks", weeks: makeWeeksClamped(totalWeeks, [srcDateInfo.week]) },
-        target: { sessionId: target.id },
-        change: {},
-      };
-      const addAdj = {
-        id: nextAdjId(),
-        type: "add",
-        status: "active",
-        anchorWeek: dstDateInfo.week,
-        scope: { kind: "specific_weeks", weeks: makeWeeksClamped(totalWeeks, [dstDateInfo.week]) },
-        target: { course: target.course, teacher: target.teacher || "", note: target.note || "", kind: entryKind },
-        change: {
-          weekday: dstDateInfo.weekday,
-          startSection: s1,
-          endSection: s2,
-          location: c.new_location || target.location || null,
-          kind: entryKind,
-        },
-      };
-      return { adjustments: [cancelAdj, addAdj] };
-    }
-
-    return {
-      adjustment: {
-        id: nextAdjId(),
-        type: "reschedule",
-        status: "active",
-        anchorWeek,
-        scope,
-        target: { sessionId: target.id },
-        change: {
-          weekday: newWeekday || target.weekday,
-          startSection: s1,
-          endSection: s2,
-          location: c.new_location || null,
-        },
-      },
-    };
+    return buildRescheduleAdjustment(ins, target, ctx, settings);
   }
-
   if (ins.action === "swap") {
-    let swapWith = pickedSwapId ? allCandidates.find(b => b.id === pickedSwapId) : null;
-    if (!swapWith) {
-      const sec = sectionsFromTime(c.new_section, settings.sections);
-      const s1 = sec ? sec[0] : parseSectionRange(c.new_section, false);
-      const period = !sec && s1 === null ? sectionsFromPeriod(c.new_section, settings) : null;
-      const wd = newWeekday;
-      const filterSwap = (pool) => pool.filter(b =>
-        b.id !== target.id &&
-        (!wd || b.weekday === wd) &&
-        (!s1 || (b.startSection <= s1 && s1 <= b.endSection)) &&
-        (!period || (b.startSection <= period[1] && period[0] <= b.endSection))
-      );
-      let swapCands = filterSwap(activeCandidates);
-      if (swapCands.length === 0) {
-        const allSwaps = filterSwap(allCandidates);
-        if (allSwaps.length === 0) return { error: "找不到要对调的另一门课程，请补充对方的星期或节次" };
-        return { error: `「${allSwaps[0].course}」在目标周次内没有课，无法对调` };
-      }
-      if (swapCands.length > 1) return { needPickSwap: swapCands, pickedTarget: target };
-      swapWith = swapCands[0];
-    }
-    return {
-      adjustment: {
-        id: nextAdjId(),
-        type: "swap",
-        status: "active",
-        anchorWeek,
-        scope,
-        target: { sessionId: target.id },
-        swapWith: { sessionId: swapWith.id },
-        change: {},
-      },
-    };
+    return buildSwapAdjustment(target, ctx, activeCandidates, allCandidates, settings, pickedSwapId);
   }
-
   return { error: "不支持的指令类型" };
 }
 

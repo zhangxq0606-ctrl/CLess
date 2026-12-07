@@ -3,6 +3,7 @@ import {
   MAX_SECTIONS_COUNT,
   MAX_TOTAL_WEEKS,
   MAX_REVERTED_ADJUSTMENTS,
+  STORAGE_SCHEMA_VERSION,
   VALID_ADJ_TYPES,
   VALID_SCOPE_KINDS,
   VALID_ENTRY_KINDS,
@@ -409,7 +410,7 @@ export function exportBackupPayload(settings, bases, adjustments) {
   const { aiConfig: _omitted, ...exportedSettings } = safeSettings;
   return JSON.stringify({
     app: "kebiao-ai",
-    schemaVersion: 1,
+    schemaVersion: STORAGE_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     settings: exportedSettings,
     bases: bases || [],

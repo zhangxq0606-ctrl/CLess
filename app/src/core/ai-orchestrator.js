@@ -1,6 +1,6 @@
 // 纯逻辑 AI 编排引擎（零 Vue/uni 依赖，负责多轮上下文、指令评估、跨周冲突预演与确认文案生成）
 import { WEEK_NAMES } from "./constants.js";
-import { effectiveWeeks, bitAt, formatWeeksText, todayDateStr } from "./time.js";
+import { effectiveWeeks, bitAt, formatWeeksText, todayDateStr, sectionTimeText } from "./time.js";
 import { resolveWeek } from "./engine.js";
 import {
   buildAdjustmentFromInstruction,
@@ -91,6 +91,116 @@ export function previewAdjustmentConflicts(bases, adjustments, nextAdjList, sett
   };
 }
 
+function findBaseBySid(bases, sid) {
+  return sid ? (bases || []).find(b => b.id === sid) || null : null;
+}
+
+function findAddBySid(adjustments, sid) {
+  if (!sid || !String(sid).startsWith("add:")) return null;
+  const rawId = String(sid).slice(4);
+  return (adjustments || []).find(a => a.id === rawId) || null;
+}
+
+function lookupSessionName(bases, adjustments, sid, fallback = "课程") {
+  const hitBase = findBaseBySid(bases, sid);
+  if (hitBase) return hitBase.course;
+  const hitAdd = findAddBySid(adjustments, sid);
+  if (hitAdd?.target?.course) return hitAdd.target.course;
+  return fallback;
+}
+
+function formatAdjustmentScope(adj) {
+  if (adj.scope?.kind === "from_now_on") return `第 ${adj.scope.startWeek} 周起到学期末`;
+  if (adj.scope?.kind === "specific_weeks") return formatWeeksText(adj.scope.weeks);
+  return `仅第 ${adj.anchorWeek} 周`;
+}
+
+function isEventAdjustment(adj, prevAdd = null) {
+  return Boolean(
+    adj?.target?.kind === "event" ||
+    adj?.change?.kind === "event" ||
+    prevAdd?.target?.kind === "event" ||
+    prevAdd?.change?.kind === "event"
+  );
+}
+
+// 统一确认卡片视图模型（唯一事实源：同时供首页 AI 确认抽屉渲染与单测校验）
+export function buildConfirmViewModel(plan, bases, adjustments, settings) {
+  if (!plan || typeof plan !== "object") return null;
+  if (plan.isRevert) {
+    const revertIds = plan.revertIds || [];
+    const lines = plan.lines || (
+      Array.isArray(plan.revertTargets) && plan.revertTargets.length
+        ? plan.revertTargets.map(a => `撤销：${summarizeAdjustmentBrief(a, bases, adjustments, settings)}`)
+        : ["撤销选中的调课记录"]
+    );
+    return {
+      eyebrow: "确认撤销",
+      title: revertIds.length > 1 ? `撤销 ${revertIds.length} 条记录` : "恢复原课表",
+      barClass: "ai-bar-accent",
+      isEvent: false,
+      timeText: "",
+      timeSub: "",
+      location: "",
+      scopeText: "",
+      revertLines: lines,
+    };
+  }
+
+  const list = plan.adjustments || (plan.adjustment ? [plan.adjustment] : []);
+  if (!list.length) return null;
+
+  if (list.length === 2 && list[0].type === "cancel" && list[1].type === "add") {
+    const [cAdj, aAdj] = list;
+    const base = findBaseBySid(bases, cAdj.target?.sessionId);
+    const title = aAdj.target?.course || base?.course || plan.instruction?.target?.course || "课程";
+    const ch = aAdj.change || {};
+    return {
+      eyebrow: "跨周调课",
+      title,
+      barClass: base ? `c-${(base.colorIndex || 0) % 12}` : "ai-bar-accent",
+      isEvent: false,
+      timeText: ch.weekday ? `${WEEK_NAMES[ch.weekday - 1]} 第${ch.startSection}-${ch.endSection}节` : "",
+      timeSub: ch.startSection && settings ? sectionTimeText(settings, ch.startSection, ch.endSection) : "",
+      location: ch.location || base?.location || "",
+      scopeText: `第 ${cAdj.anchorWeek} 周调至第 ${aAdj.anchorWeek} 周`,
+      revertLines: [],
+    };
+  }
+
+  const adj = list[0];
+  const base = findBaseBySid(bases, adj.target?.sessionId);
+  const prevAdd = findAddBySid(adjustments, adj.target?.sessionId);
+  const isEvent = isEventAdjustment(adj, prevAdd);
+  const noun = isEvent ? "事项" : "课程";
+  const targetName = base?.course || prevAdd?.target?.course || adj.target?.course || plan.instruction?.target?.course || noun;
+
+  let eyebrow = "调整课程";
+  let title = targetName;
+  if (adj.type === "add") eyebrow = isEvent ? "新增事项" : "新增课程";
+  else if (adj.type === "cancel") eyebrow = isEvent ? "取消事项" : "取消课程";
+  else if (adj.type === "reschedule") eyebrow = isEvent ? "调整事项" : "调整课程";
+  else if (adj.type === "swap") {
+    eyebrow = "课程对调";
+    const swapName = lookupSessionName(bases, adjustments, adj.swapWith?.sessionId, "另一门课");
+    title = `${targetName} ↔ ${swapName}`;
+  }
+
+  const ch = adj.change || {};
+  const hasSlot = (adj.type === "reschedule" || adj.type === "add") && ch.weekday;
+  return {
+    eyebrow,
+    title,
+    barClass: base ? `c-${(base.colorIndex || 0) % 12}` : "ai-bar-accent",
+    isEvent,
+    timeText: hasSlot ? `${WEEK_NAMES[ch.weekday - 1]} 第${ch.startSection}-${ch.endSection}节` : "",
+    timeSub: hasSlot && settings ? sectionTimeText(settings, ch.startSection, ch.endSection) : "",
+    location: ch.location || (adj.type === "reschedule" ? (base?.location || prevAdd?.change?.location || "") : ""),
+    scopeText: formatAdjustmentScope(adj),
+    revertLines: [],
+  };
+}
+
 export function describePlan(ins, built, bases, adjustments, settings) {
   if (built.isRevert) {
     const targets = built.revertTargets || [];
@@ -101,20 +211,9 @@ export function describePlan(ins, built, bases, adjustments, settings) {
   const adjList = built.adjustments || (built.adjustment ? [built.adjustment] : []);
   if (!adjList.length) return [];
 
-  const lookupName = (sid, fallback = "课程") => {
-    if (!sid) return fallback;
-    const hitBase = (bases || []).find(b => b.id === sid);
-    if (hitBase) return hitBase.course;
-    if (String(sid).startsWith("add:")) {
-      const hitAdj = (adjustments || []).find(a => a.id === String(sid).slice(4));
-      if (hitAdj?.target?.course) return hitAdj.target.course;
-    }
-    return fallback;
-  };
-
   if (adjList.length === 2 && adjList[0].type === "cancel" && adjList[1].type === "add") {
     const [cAdj, aAdj] = adjList;
-    const courseName = aAdj.target?.course || lookupName(cAdj.target?.sessionId, "课程");
+    const courseName = aAdj.target?.course || lookupSessionName(bases, adjustments, cAdj.target?.sessionId, "课程");
     return [
       `跨周调课：${courseName}`,
       `原时段：取消第 ${cAdj.anchorWeek} 周原课`,
@@ -123,21 +222,14 @@ export function describePlan(ins, built, bases, adjustments, settings) {
   }
 
   const adj = adjList[0];
-  const lookupEntryKind = (sid) => {
-    if (adj.target?.kind === "event" || adj.change?.kind === "event") return "event";
-    if (sid && String(sid).startsWith("add:")) {
-      const hitAdj = (adjustments || []).find(a => a.id === String(sid).slice(4));
-      if (hitAdj?.target?.kind === "event" || hitAdj?.change?.kind === "event") return "event";
-    }
-    return "course";
-  };
-  const isEvent = lookupEntryKind(adj.target?.sessionId) === "event";
+  const prevAdd = findAddBySid(adjustments, adj.target?.sessionId);
+  const isEvent = isEventAdjustment(adj, prevAdd);
   const noun = isEvent ? "事项" : "课程";
   const actMap = { reschedule: "调整", cancel: "取消", swap: "对调", add: `新增${noun}` };
-  const targetCourse = lookupName(adj.target?.sessionId, ins.target?.course || adj.target?.course || noun);
+  const targetCourse = lookupSessionName(bases, adjustments, adj.target?.sessionId, ins.target?.course || adj.target?.course || noun);
   const lines = [];
   if (adj.type === "swap") {
-    const swapCourse = lookupName(adj.swapWith?.sessionId, "另一门课");
+    const swapCourse = lookupSessionName(bases, adjustments, adj.swapWith?.sessionId, "另一门课");
     lines.push(`对调：「${targetCourse}」↔「${swapCourse}」`);
   } else if (adj.type === "add") {
     lines.push(`${actMap.add}：${targetCourse}`);
@@ -147,12 +239,7 @@ export function describePlan(ins, built, bases, adjustments, settings) {
   if (adj.type === "reschedule" || adj.type === "add") {
     lines.push(`时段：${WEEK_NAMES[adj.change.weekday - 1]} 第${adj.change.startSection}-${adj.change.endSection}节${adj.change.location ? " · " + adj.change.location : ""}`);
   }
-  const scopeDesc = adj.scope.kind === "from_now_on"
-    ? `第 ${adj.scope.startWeek} 周起到学期末`
-    : adj.scope.kind === "specific_weeks"
-      ? formatWeeksText(adj.scope.weeks)
-      : `仅第 ${adj.anchorWeek} 周`;
-  lines.push(`范围：${scopeDesc}`);
+  lines.push(`范围：${formatAdjustmentScope(adj)}`);
   return lines;
 }
 
@@ -222,12 +309,19 @@ export function evaluateAiInstruction(ins, state, options = {}) {
     return { status: "error", error: built.error, instruction: normalizedIns };
   }
   if (built.isRevert) {
+    const lines = describePlan(normalizedIns, built, bases, adjustments, settings);
     return {
       status: "confirm_revert",
       instruction: normalizedIns,
       revertIds: built.revertIds,
       revertTargets: built.revertTargets,
-      lines: describePlan(normalizedIns, built, bases, adjustments, settings),
+      lines,
+      confirmView: buildConfirmViewModel(
+        { isRevert: true, revertIds: built.revertIds, revertTargets: built.revertTargets, lines },
+        bases,
+        adjustments,
+        settings
+      ),
     };
   }
 
@@ -237,11 +331,18 @@ export function evaluateAiInstruction(ins, state, options = {}) {
   }
 
   const conflict = previewAdjustmentConflicts(bases, adjustments, adjList, settings, viewWeek);
+  const lines = describePlan(normalizedIns, built, bases, adjustments, settings);
   return {
     status: "confirm",
     instruction: normalizedIns,
     adjustments: adjList,
-    lines: describePlan(normalizedIns, built, bases, adjustments, settings),
+    lines,
+    confirmView: buildConfirmViewModel(
+      { adjustments: adjList, instruction: normalizedIns },
+      bases,
+      adjustments,
+      settings
+    ),
     conflictWarning: conflict.warning,
     conflicts: conflict.findings,
   };

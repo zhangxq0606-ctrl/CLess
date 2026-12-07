@@ -1,11 +1,10 @@
-// 课表响应式状态与本地分键存储（uni-app Vue3）
+// 课表响应式状态与版本化本地分键存储（uni-app Vue3）
 import { ref, computed, watch } from "vue";
 import {
   normalizeSettings,
   createDefaultSettings,
   todayDateStr,
   weekFromDate,
-  courseColorIndex,
   pickCourseColorIndex,
   resolveWeek,
   resolveActiveTheme,
@@ -13,20 +12,81 @@ import {
   parseBackupPayload,
   makeWeeksClamped,
   pruneRevertedAdjustments,
+  migrateStorageSnapshot,
 } from "../core/schedule.js";
+import {
+  detectSystemDark,
+  subscribeSystemDarkChange,
+  syncStatusBarStyle,
+  syncBootSplashFlag,
+  syncNativeBackground,
+} from "./native-theme.js";
 import keyConfig from "./key.local.js";
 
-const SETTINGS_KEY = "kb_settings";
-const BASE_KEY = "kb_bases";
-const ADJ_KEY = "kb_adjustments";
+export const STORAGE_KEYS = Object.freeze({
+  SCHEMA_VERSION: "kb_schema_version",
+  SETTINGS: "kb_settings",
+  BASES: "kb_bases",
+  ADJUSTMENTS: "kb_adjustments",
+});
 
 export const APP_VERSION = "v0.1.2";
-export const WEEK_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+export { WEEK_NAMES } from "../core/schedule.js";
+
+function readStorage(key) {
+  try { return uni.getStorageSync(key); } catch { return null; }
+}
+
+function writeStorage(key, val) {
+  try {
+    uni.setStorageSync(key, val);
+  } catch (e) {
+    throw new Error(`本地保存失败（${key}）：${e?.message || "存储空间不足或权限受限"}`);
+  }
+}
+
+function writeStorageBestEffort(key, val) {
+  try {
+    uni.setStorageSync(key, val);
+  } catch {
+    /* 启动期迁移回写受限时保留内存已迁移结果，不阻断首屏 */
+  }
+}
+
+function loadInitialSnapshot() {
+  const rawVer = readStorage(STORAGE_KEYS.SCHEMA_VERSION);
+  const rawSettings = readStorage(STORAGE_KEYS.SETTINGS);
+  const rawBases = readStorage(STORAGE_KEYS.BASES);
+  const rawAdjustments = readStorage(STORAGE_KEYS.ADJUSTMENTS);
+  const hasAnyStored = Boolean(rawSettings || (Array.isArray(rawBases) && rawBases.length) || (Array.isArray(rawAdjustments) && rawAdjustments.length));
+
+  const result = migrateStorageSnapshot({
+    schemaVersion: rawVer,
+    settings: rawSettings,
+    bases: rawBases,
+    adjustments: rawAdjustments,
+  });
+
+  syncBootSplashFlag(result.settings.showSplash);
+
+  // 老版本本地存储首次升级或新安装落盘显式版本号（幂等）
+  if (result.migrated) {
+    writeStorageBestEffort(STORAGE_KEYS.SCHEMA_VERSION, result.schemaVersion);
+    if (hasAnyStored) {
+      writeStorageBestEffort(STORAGE_KEYS.SETTINGS, result.settings);
+      writeStorageBestEffort(STORAGE_KEYS.BASES, result.bases);
+      writeStorageBestEffort(STORAGE_KEYS.ADJUSTMENTS, result.adjustments);
+    }
+  }
+  return result;
+}
+
+const initialSnapshot = loadInitialSnapshot();
 
 // 单例响应式状态，跨页面（首页 / 导入 / 设置）自动同步
-const settingsRef = ref(loadSettingsFromStorage());
-const basesRef = ref(loadBasesFromStorage());
-const adjustmentsRef = ref(loadAdjustmentsFromStorage());
+const settingsRef = ref(initialSnapshot.settings);
+const basesRef = ref(initialSnapshot.bases);
+const adjustmentsRef = ref(initialSnapshot.adjustments);
 const systemIsDarkRef = ref(detectSystemDark());
 const todayStrRef = ref(todayDateStr());
 
@@ -57,185 +117,19 @@ function ensureStatusBarWatcher() {
   );
 }
 
-function parseHexColorInt(hex) {
-  const m = String(hex || "").trim().match(/^#([0-9a-f]{6})$/i);
-  if (!m) return null;
-  return (0xff000000 | parseInt(m[1], 16)) | 0;
-}
-
-function syncNativeBackground(bg, themeMeta = null) {
-  if (!bg) return;
-  try {
-    if (typeof document !== "undefined") {
-      if (document.documentElement) document.documentElement.style.backgroundColor = bg;
-      if (document.body) document.body.style.backgroundColor = bg;
-      let meta = document.querySelector('meta[name="theme-color"]');
-      if (!meta && document.head) {
-        meta = document.createElement("meta");
-        meta.setAttribute("name", "theme-color");
-        document.head.appendChild(meta);
-      }
-      if (meta) meta.setAttribute("content", bg);
-      try {
-        window.localStorage?.setItem("kb_last_bg", bg);
-        if (themeMeta) {
-          window.localStorage?.setItem("kb_boot_theme", JSON.stringify({
-            bg,
-            accent: themeMeta.accent || (themeMeta.isDark ? "#7CB3F8" : "#2F6B54"),
-            fg: themeMeta.fg || (themeMeta.isDark ? "#E6ECF5" : "#1F2421"),
-            isDark: Boolean(themeMeta.isDark),
-          }));
-        }
-      } catch {
-        /* 隐私模式或 localStorage 配额受限时跳过启动配色缓存 */
-      }
-    }
-  } catch {
-    /* 非浏览器或受限 DOM 环境跳过网页底色同步 */
-  }
-  try {
-    if (typeof plus === "undefined") return;
-    // currentWebview() 在 v3 逻辑层是代理窗口，setStyle background 同步 WebView 层底色
-    const wv = plus.webview.currentWebview();
-    if (wv) wv.setStyle({ background: bg });
-    // 同步染透 Android Activity Window / DecorView / content，封死 adjustResize 重排露底
-    if (plus.os?.name === "Android" && typeof plus.android !== "undefined") {
-      const colorInt = parseHexColorInt(bg);
-      if (colorInt === null) return;
-      const main = plus.android.runtimeMainActivity();
-      if (!main) return;
-      const paint = () => {
-        try {
-          const win = plus.android.invoke(main, "getWindow");
-          if (win) {
-            const ColorDrawable = plus.android.importClass("android.graphics.drawable.ColorDrawable");
-            const drawable = new ColorDrawable(colorInt);
-            plus.android.invoke(win, "setBackgroundDrawable", drawable);
-            const decor = plus.android.invoke(win, "getDecorView");
-            if (decor) plus.android.invoke(decor, "setBackgroundColor", colorInt);
-          }
-          // android.R.id.content 恒定资源 ID
-          const content = plus.android.invoke(main, "findViewById", 0x01020002);
-          if (content) plus.android.invoke(content, "setBackgroundColor", colorInt);
-        } catch {
-          /* 部分 Android ROM 不支持动态修改 Window/DecorView 底色，忽略以免阻断渲染 */
-        }
-      };
-      try {
-        const runnable = plus.android.implements("java.lang.Runnable", { run: paint });
-        plus.android.invoke(main, "runOnUiThread", runnable);
-      } catch {
-        paint();
-      }
-    }
-  } catch {
-    /* 原生容器未就绪或非 HTML5+ 环境时跳过原生底色同步 */
-  }
+let themeListenerReady = false;
+function ensureThemeListener() {
+  if (themeListenerReady) return;
+  themeListenerReady = true;
+  subscribeSystemDarkChange((isDark) => {
+    systemIsDarkRef.value = isDark;
+  });
 }
 
 export function refreshToday() {
   const next = todayDateStr();
   if (todayStrRef.value !== next) todayStrRef.value = next;
   return next;
-}
-
-function detectSystemDark() {
-  try {
-    const info = uni.getSystemInfoSync();
-    if (info.osTheme === "dark" || info.hostTheme === "dark" || info.theme === "dark") return true;
-    if (info.osTheme === "light" || info.hostTheme === "light" || info.theme === "light") return false;
-  } catch {
-    /* 部分宿主端未实现 getSystemInfoSync，回退至 matchMedia */
-  }
-  try {
-    if (typeof window !== "undefined" && window.matchMedia) {
-      return window.matchMedia("(prefers-color-scheme: dark)").matches;
-    }
-  } catch {
-    /* 无 DOM matchMedia 能力时回退默认浅色 */
-  }
-  return false;
-}
-
-let themeListenerReady = false;
-function ensureThemeListener() {
-  if (themeListenerReady) return;
-  themeListenerReady = true;
-  try {
-    if (typeof uni.onThemeChange === "function") {
-      uni.onThemeChange((res) => {
-        systemIsDarkRef.value = res?.theme === "dark";
-      });
-    }
-  } catch {
-    /* 部分运行端不支持 uni.onThemeChange 监听 */
-  }
-  try {
-    if (typeof window !== "undefined" && window.matchMedia) {
-      const mq = window.matchMedia("(prefers-color-scheme: dark)");
-      mq.addEventListener?.("change", (e) => { systemIsDarkRef.value = e.matches; });
-    }
-  } catch {
-    /* 无浏览器 matchMedia 事件能力时跳过系统主题监听 */
-  }
-}
-
-function syncStatusBarStyle(isDark) {
-  try {
-    if (typeof plus !== "undefined" && plus.navigator?.setStatusBarStyle) {
-      plus.navigator.setStatusBarStyle(isDark ? "light" : "dark");
-    }
-  } catch {
-    /* 非 HTML5+ 或无状态栏控制权限时忽略 */
-  }
-}
-
-function readStorage(key) {
-  try { return uni.getStorageSync(key); } catch { return null; }
-}
-
-function writeStorage(key, val) {
-  try {
-    uni.setStorageSync(key, val);
-  } catch (e) {
-    throw new Error(`本地保存失败（${key}）：${e?.message || "存储空间不足或权限受限"}`);
-  }
-}
-
-function syncBootSplashFlag(showSplash) {
-  try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      window.localStorage.setItem("kb_show_splash", showSplash === false ? "0" : "1");
-    }
-  } catch {
-    /* 隐私模式或存储禁用时跳过开屏开关缓存 */
-  }
-}
-
-function loadSettingsFromStorage() {
-  const raw = readStorage(SETTINGS_KEY);
-  const normalized = normalizeSettings(raw);
-  syncBootSplashFlag(normalized.showSplash);
-  return normalized;
-}
-
-function loadBasesFromStorage() {
-  const raw = readStorage(BASE_KEY);
-  if (!Array.isArray(raw)) return [];
-  // 兼容老版本（v28及以前）导入数据：自动补全 source 与 colorIndex
-  return raw.map((b, i) => ({
-    ...b,
-    id: b.id || `b${i + 1}-legacy`,
-    teacher: b.teacher || "",
-    location: b.location || "",
-    source: b.source === "manual" ? "manual" : "import",
-    colorIndex: b.colorIndex ?? courseColorIndex(b.course),
-  }));
-}
-
-function loadAdjustmentsFromStorage() {
-  const raw = readStorage(ADJ_KEY);
-  return Array.isArray(raw) ? raw : [];
 }
 
 export function useScheduleStore() {
@@ -254,7 +148,7 @@ export function useScheduleStore() {
 
   function updateSettings(patch) {
     const next = normalizeSettings({ ...settings.value, ...patch });
-    writeStorage(SETTINGS_KEY, next);
+    writeStorage(STORAGE_KEYS.SETTINGS, next);
     syncBootSplashFlag(next.showSplash);
     settingsRef.value = next;
     return next;
@@ -274,13 +168,13 @@ export function useScheduleStore() {
         colorIndex: Number.isInteger(b.colorIndex) ? b.colorIndex : pickCourseColorIndex(b.course, normalized),
       });
     }
-    writeStorage(BASE_KEY, normalized);
+    writeStorage(STORAGE_KEYS.BASES, normalized);
     basesRef.value = normalized;
   }
 
   function setAdjustments(list) {
     const next = pruneRevertedAdjustments(Array.isArray(list) ? list : []);
-    writeStorage(ADJ_KEY, next);
+    writeStorage(STORAGE_KEYS.ADJUSTMENTS, next);
     adjustmentsRef.value = next;
   }
 
@@ -367,7 +261,7 @@ export function useScheduleStore() {
       hasCompletedOnboarding: true,
       aiConfig: localAiConfig,
     });
-    writeStorage(SETTINGS_KEY, nextSettings);
+    writeStorage(STORAGE_KEYS.SETTINGS, nextSettings);
     settingsRef.value = nextSettings;
     setBases(parsed.bases);
     setAdjustments(parsed.adjustments);
@@ -376,7 +270,7 @@ export function useScheduleStore() {
 
   function resetAllData() {
     const def = createDefaultSettings();
-    writeStorage(SETTINGS_KEY, def);
+    writeStorage(STORAGE_KEYS.SETTINGS, def);
     settingsRef.value = def;
     setBases([]);
     setAdjustments([]);

@@ -36,6 +36,8 @@ jobs:
         run: npm --prefix app ci
       - name: Run ESLint static checks
         run: npm run lint
+      - name: Check global CSS class collisions
+        run: npm run css:check
       - name: Run core unit tests
         run: npm run test
       - name: Check version consistency

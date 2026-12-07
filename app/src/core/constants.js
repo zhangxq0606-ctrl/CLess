@@ -8,6 +8,9 @@ export const MIN_TOTAL_WEEKS = 1;
 export const MAX_TOTAL_WEEKS = 30;
 export const DEFAULT_TOTAL_WEEKS = 19;
 
+// 本地存储与备份统一结构版本号（字段升级时递增并在 storage-migration.js 追加幂等迁移）
+export const STORAGE_SCHEMA_VERSION = 1;
+
 // 已撤销历史调整自动修剪上限（仅裁剪 status="reverted"，绝不动 active）
 export const MAX_REVERTED_ADJUSTMENTS = 50;
 

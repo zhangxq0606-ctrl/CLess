@@ -408,32 +408,7 @@ function shiftCurrentWeek(delta) {
   flex-direction: column;
   padding-top: max(var(--status-bar-height, 0px), env(safe-area-inset-top, 0px));
 }
-.sub-topbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16rpx 26rpx 20rpx;
-}
-.sub-left {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-  padding: 12rpx 28rpx 12rpx 4rpx;
-}
-.sub-back-ico {
-  font-size: 58rpx;
-  line-height: 1;
-  color: var(--kb-text-main);
-  padding-right: 12rpx;
-  margin-top: -6rpx;
-}
-.sub-title {
-  font-size: 32rpx;
-  font-weight: 600;
-  color: var(--kb-text-main);
-}
 .sub-spacer { min-width: 110rpx; }
-.sub-scroll { flex: 1; height: 0; min-height: 0; }
 
 .iv-top-action {
   font-size: 26rpx;

@@ -9,9 +9,11 @@
   "scripts": {
     "test": "node src/model.test.mjs",
     "lint": "eslint .",
+    "css:check": "node scripts/check-css.mjs",
     "version:sync": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check",
     "docs:check": "node scripts/check-docs.mjs",
+    "check": "npm run lint && npm run css:check && npm run test && npm run version:check && npm run docs:check",
     "icons:generate": "node scripts/generate-icons.mjs",
     "splash:generate": "node scripts/generate-splash.mjs",
     "build:h5": "npm --prefix app run build:h5",
