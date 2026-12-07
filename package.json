@@ -10,6 +10,7 @@
     "test": "node src/model.test.mjs",
     "version:sync": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check",
+    "docs:check": "node scripts/check-docs.mjs",
     "icons:generate": "node scripts/generate-icons.mjs",
     "splash:generate": "node scripts/generate-splash.mjs",
     "build:h5": "npm --prefix app run build:h5",

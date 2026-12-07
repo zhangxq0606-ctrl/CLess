@@ -37,8 +37,14 @@ CLess 采用「**零框架纯 JS 核心层** + **`uni-app` Vue 3 跨端界面层
 - `timetable.js`：Vue 3 单例 store，持久化至 `kb_settings`、`kb_bases`、`kb_adjustments`；负责系统深浅色监听、Android `Window`/`DecorView` 同步防闪底、PWA `<meta name="theme-color">` 同步与跨午夜日期刷新。
 - `ai.js`：基于 `uni.request` 的对话补全与连通性测试；支持不支持 `response_format` 时的自动降级重试；App 端永远直连，浏览器/PWA 端遇跨域受限接口时自动回退同域 `/api/chat`。
 - `importer.js`：怪表纯文本全表 AI 整理与 `unparsedCells` 局部 AI 补洞。
-- `native-picker.js`：Android 10+ 分区存储兼容方案，全程走 SAF `content://` + `android.os.FileUtils.copy` 拷入 `_doc/` 沙盒读取。
+- `updater.js`：内置更新日志与版本检查（App 端拉取 `/dl/latest.json` 并下载覆写安装，PWA 端与 Android 通道隔离提示）。
+- `native-picker.js` & `download-reader.js`：Android 10+ 分区存储兼容方案，全程走 SAF `content://` + `android.os.FileUtils.copy` 拷入 `_doc/` 沙盒读取（`download-reader.js` 提供 `_doc/` 扫描兜底）。
 - `key.empty.js`：开源与正式发包空密钥兜底（由 `app/vite.config.js` 在 `CLESS_RELEASE=1` 或缺失本地调试文件时自动静态映射）。
+
+### 界面交互层（`app/src/pages/` 与 `app/src/components/`）
+
+- `pages/index/index.vue`：主周视图常驻壳，负责周课表网格、周次切换浮层、详情底抽屉、底部 AI 胶囊交互及 `onBackPress` 分层返回调度。
+- `components/ImportView.vue`、`SettingsView.vue`、`CourseEditorView.vue`：以全屏滑入组件承载多格式导入、设置子页（外观、作息、课程与调课、关于 CLess）与多时段编辑，内置统一自绘主题 `picker-view` 滚轮。
 
 ---
 
