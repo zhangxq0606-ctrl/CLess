@@ -1,0 +1,10 @@
+# CLess Cloudflare Pages 配置（wrangler pages deploy 时作为项目配置的 source of truth）
+# 使用本文件后，Dashboard 中对应字段（绑定/兼容日期等）将变为只读，改动须走本文件。
+name = "cless"
+pages_build_output_dir = "./website-dist"
+compatibility_date = "2026-12-06"
+
+# /api/chat 全局限流（跨 isolate 计数）；未绑定时 Worker 自动降级为内存限流
+[[kv_namespaces]]
+binding = "CHAT_RATE_KV"
+id = "262e951f93cf4cc793b8662c55260e70"

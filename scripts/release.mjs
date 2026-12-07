@@ -115,6 +115,7 @@ function cmdDeployWeb() {
     cwd: ROOT,
     stdio: "inherit",
   });
+  // 注：KV 绑定（CHAT_RATE_KV）经仓库根 wrangler.toml 随部署生效，详见该文件注释。
 
   console.log("[3/3] 线上巡检（官网与网页版）...");
   cmdVerifyLive(ver, { checkApk: false });

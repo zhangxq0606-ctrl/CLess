@@ -8,3 +8,4 @@ export * from "./ai-context.js";
 export * from "./ai-orchestrator.js";
 export * from "./ai-client.js";
 export * from "./release-meta.js";
+export * from "./apk-verify.js";

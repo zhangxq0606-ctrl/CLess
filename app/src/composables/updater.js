@@ -11,6 +11,7 @@ import {
   formatBytesLabel,
   parseReleaseResponse,
 } from "../core/release-meta.js";
+import { computeApkSha256Hex, buildSumsUrl, extractExpectedSha256 } from "../core/apk-verify.js";
 
 export {
   SITE_URL,
@@ -190,8 +191,8 @@ export function checkLatestRelease(currentVersion) {
   });
 }
 
-// Android App 端一键同域下载并拉起系统覆盖安装（自有签名证书保留本地课表）
-export function downloadAndInstallApk(apkUrl, onProgress) {
+// Android App 端一键同域下载并拉起系统覆盖安装（下载完成后强制比对 SHA256SUMS.txt，装错不如装不上）
+export function downloadAndInstallApk(apkUrl, onProgress, deps = {}) {
   return new Promise((resolve, reject) => {
     if (!isAndroidAppEnv() || !plus.downloader) {
       reject(new Error("当前环境不支持应用内安装"));
@@ -205,12 +206,16 @@ export function downloadAndInstallApk(apkUrl, onProgress) {
           reject(new Error(`安装包下载失败（HTTP ${status || "网络中断"}）`));
           return;
         }
-        plus.runtime.install(
-          download.filename,
-          { force: false },
-          () => resolve(true),
-          (e) => reject(new Error("拉起安装失败：" + String(e?.message || e || "请尝试浏览器下载")))
-        );
+        verifyDownloadedApk(download.filename, apkUrl, deps)
+          .then(() => {
+            plus.runtime.install(
+              download.filename,
+              { force: false },
+              () => resolve(true),
+              (e) => reject(new Error("拉起安装失败：" + String(e?.message || e || "请尝试浏览器下载")))
+            );
+          })
+          .catch((verifyErr) => reject(verifyErr));
       }
     );
     task.addEventListener("statechanged", (d) => {
@@ -219,6 +224,68 @@ export function downloadAndInstallApk(apkUrl, onProgress) {
       }
     }, false);
     task.start();
+  });
+}
+
+// 下载完成后拉取同目录 SHA256SUMS.txt 比对哈希；清单不可得时默认拒绝安装（宁可装不上，不可装错）
+async function verifyDownloadedApk(downloadedPath, apkUrl, deps = {}) {
+  const fetchSum = deps.fetchSumsText || fetchSumsText;
+  const hashFile = deps.hashFile || computeApkSha256Hex;
+  const sumsUrl = buildSumsUrl(apkUrl);
+  if (!sumsUrl) {
+    throw new Error("无法确定校验清单地址，已停止安装。请稍后重试或到官网下载");
+  }
+  let sumsText = "";
+  try {
+    sumsText = await fetchSum(sumsUrl);
+  } catch {
+    throw new Error("安全校验清单下载失败，已停止安装。请检查网络后重试，或到官网手动下载安装包");
+  }
+  const trimmed = String(sumsText || "").trim();
+  if (!trimmed) {
+    throw new Error("安全校验清单为空，已停止安装。请稍后重试或到官网下载");
+  }
+  const expected = extractExpectedSha256(trimmed, fileNameFromUrl(apkUrl));
+  if (!expected) {
+    throw new Error("校验清单里没有本安装包的记录，已停止安装。请稍后重试或到官网下载");
+  }
+  let actual = "";
+  try {
+    actual = await hashFile(downloadedPath);
+  } catch {
+    throw new Error("安装包校验失败（无法读取文件），已停止安装。请重试或到官网下载");
+  }
+  if (String(actual).toLowerCase() !== String(expected).toLowerCase()) {
+    throw new Error("安装包校验不一致，已停止安装（安装包可能损坏或被篡改）。请重新下载，或到官网获取安装包");
+  }
+}
+
+function fileNameFromUrl(url) {
+  try {
+    const p = String(url || "").split("?")[0];
+    const seg = p.substring(p.lastIndexOf("/") + 1);
+    return seg ? decodeURIComponent(seg) : "";
+  } catch {
+    return "";
+  }
+}
+
+// 拉取 SHA256SUMS.txt 纯文本（走 uni.request，与更新检查同一通道）
+function fetchSumsText(url) {
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url,
+      method: "GET",
+      timeout: 15000,
+      success: (res) => {
+        if (res.statusCode !== 200 || typeof res.data !== "string" || !res.data.trim()) {
+          reject(new Error(`校验清单下载失败（HTTP ${res.statusCode}）`));
+          return;
+        }
+        resolve(res.data);
+      },
+      fail: (err) => reject(new Error(String(err?.errMsg || "网络连接失败"))),
+    });
   });
 }
 

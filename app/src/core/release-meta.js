@@ -81,7 +81,6 @@ export function parseReleaseResponse(data, currentVersion) {
     publishedAt: data.publishedAt ? String(data.publishedAt).slice(0, 10) : "",
     notes: String(data.notes || "").trim(),
     apkUrl: data.apkUrl || "",
-    mirrorUrl: data.mirrorUrl || "",
     githubUrl: data.githubUrl || "",
     releasesUrl: data.releasesUrl || RELEASES_URL,
     assetSize: Number(data.assetSize) || 0,

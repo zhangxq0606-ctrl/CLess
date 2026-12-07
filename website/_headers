@@ -1,3 +1,4 @@
+# PWA 关键文件不缓存，保证新版提示与 SW 更新链路可靠
 /app/sw.js
   Cache-Control: no-cache, no-store, must-revalidate
 
@@ -6,3 +7,33 @@
 
 /app/manifest.webmanifest
   Cache-Control: no-cache, must-revalidate
+
+# /app/* 网页版不加 CSP：需直连用户自配的任意 OpenAI 兼容 AI 端点（connect-src 必须放开），
+# 仅保留与内容注入无关的兜底头
+/app/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# 官网落地页与隐私声明页：零外联脚本/样式，CSP 收紧到同源；
+# unsafe-inline 仅限既有主题预取与 CLess_RELEASE 两段内联脚本，移除内联脚本后可去掉
+# （`/` 与 `/index.html` 都要覆盖：根路径请求不命中 /index.html 规则）
+/
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+
+/index.html
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+
+/privacy.html
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()

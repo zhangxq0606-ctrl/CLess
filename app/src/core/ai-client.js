@@ -80,6 +80,9 @@ export async function requestChatCompletion(cfg, body, timeout = 60000, deps = {
     try {
       return await send("/api/chat", proxyHeaders, body, timeout);
     } catch (proxyErr) {
+      if (proxyErr?.status === 400) {
+        throw new Error("当前转发服务仅支持主流 AI 服务商的接口，请在设置页改用受支持的接口地址，或通过安卓 App 直连使用");
+      }
       if (proxyErr?.status === 404 || proxyErr?.status === 405) {
         throw new Error("当前网页环境未启用跨域转发服务，请通过官方网址或安卓 App 使用 AI 改课");
       }
@@ -94,6 +97,9 @@ export async function requestChatCompletion(cfg, body, timeout = 60000, deps = {
     try {
       return await send("/api/chat", proxyHeaders, body, timeout);
     } catch (proxyErr) {
+      if (proxyErr?.status === 400) {
+        throw new Error("该 AI 接口不在网页转发服务的支持列表内，请在设置页改用主流服务商接口，或通过安卓 App 直连使用");
+      }
       if (proxyErr?.status === 404 || proxyErr?.status === 405) {
         throw new Error("该 AI 接口不支持网页直接跨域访问，请通过官方网址或安卓 App 使用");
       }

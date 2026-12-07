@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="seafoam">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>隐私说明 · CLess</title>
+  <meta name="description" content="CLess 隐私说明：课表数据只存本机，不收集任何个人信息；AI 仅在你主动调用时发送，且发往你自配的模型服务商。" />
+  <meta name="theme-color" content="#EDF5F5" />
+  <link rel="canonical" href="https://cless.captainxq.me/privacy.html" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <script>
+    (function () {
+      var MAP = {
+        seafoam: '#EDF5F5',
+        sakura: '#F8F0F2',
+        starry: '#0E1320',
+        twilight: '#121424'
+      };
+      var saved = '';
+      try { saved = localStorage.getItem('cless_site_theme') || ''; } catch (e) {}
+      var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = MAP[saved] ? saved : (dark ? 'starry' : 'seafoam');
+      document.documentElement.setAttribute('data-theme', theme);
+      var m = document.querySelector('meta[name="theme-color"]');
+      if (m) m.setAttribute('content', MAP[theme]);
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="topbar-pill">
+      <a class="brand" href="./index.html" aria-label="返回 CLess 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none">
+            <path d="M35.15 13.96A15 15 0 1 0 35.15 34.04" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/>
+            <rect x="30.2" y="20.2" width="7.6" height="7.6" rx="1.6" transform="rotate(45 34 24)" fill="var(--brand-dia)"/>
+          </svg>
+        </span>
+        <span class="brand-name">CLess</span>
+      </a>
+      <div class="topbar-actions">
+        <a class="gh-pill" href="./index.html">返回首页</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="privacy-wrap">
+      <div class="container">
+        <h1>隐私说明</h1>
+        <p class="privacy-updated">更新于 2026-12-07 · 覆盖 CLess 官网、网页版与 Android 应用</p>
+
+        <div class="privacy-card">
+          <h2>课表只存在你的设备里</h2>
+          <p>CLess 没有账号，也没有服务器。你的课表、调课记录与个人设置全部保存在本机存储中，不上传、不同步、我们看不到，也拿不到。卸载应用即全部清除。</p>
+        </div>
+
+        <div class="privacy-card">
+          <h2>AI 只在你开口时才工作</h2>
+          <p>「说一句话改课」功能由你自己填写的模型服务（如 DeepSeek）驱动。只有当你主动输入一句话时，应用才会把当前课表的必要上下文发送到<strong>你配置的那家服务商</strong>，用于理解你的指令；除此之外没有任何自动上传。不配置 AI，看课、导课与手改全部功能照常离线可用。</p>
+        </div>
+
+        <div class="privacy-card">
+          <h2>不收集个人信息</h2>
+          <p>官网与应用都没有埋点、统计脚本或广告 SDK，不收集、不分享、不出售任何个人信息。更新检查只向官网询问最新版本号，不携带你的任何数据。</p>
+        </div>
+
+        <div class="privacy-card">
+          <h2>备份文件由你保管</h2>
+          <p>导出的 JSON 备份只生成在你本地（已自动剥离其中的 API Key），保存到哪里、发给谁都由你决定。</p>
+        </div>
+
+        <p class="privacy-foot">对本说明有疑问，欢迎到 <a href="https://github.com/zhangxq0606-ctrl/CLess/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> 提出。</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-rule" aria-hidden="true"></div>
+      <div class="footer-main">
+        <div class="footer-brand">
+          <div class="footer-brand-row">
+            <span class="brand-mark is-sm" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none">
+                <path d="M35.15 13.96A15 15 0 1 0 35.15 34.04" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/>
+                <rect x="30.2" y="20.2" width="7.6" height="7.6" rx="1.6" transform="rotate(45 34 24)" fill="var(--brand-dia)"/>
+              </svg>
+            </span>
+            <span class="footer-name">CLess</span>
+          </div>
+          <p class="footer-slogan">课表本该如此 Less · 轻量、纯本地、无广告</p>
+        </div>
+        <nav class="footer-nav" aria-label="页脚导航">
+          <a href="./index.html">返回首页</a>
+          <a href="https://github.com/zhangxq0606-ctrl/CLess" target="_blank" rel="noopener noreferrer">GitHub 源码</a>
+        </nav>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

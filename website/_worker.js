@@ -12,13 +12,46 @@ const MAX_CHAT_MESSAGES = 64;
 const MAX_TARGET_URL_LENGTH = 512;
 const UPSTREAM_TIMEOUT_MS = 120_000;
 
-// 单 isolate 轻量内存限流（零外部绑定、零日志、不留存密钥与对话内容）
+// ---------- 目标端点白名单 ----------
+// PWA 端 /api/chat 仅放行主流 OpenAI 兼容服务商的 /chat/completions 端点，
+// 收窄「任意公网中继」滥用面；新增服务商时在此追加 host 即可（端口默认 443）。
+const ALLOWED_TARGET_HOSTS = new Set([
+  "api.deepseek.com",
+  "api.openai.com",
+  "api.moonshot.cn",
+  "api.moonshot.ai",
+  "open.bigmodel.cn",
+  "dashscope.aliyuncs.com",
+  "ark.cn-beijing.volces.com",
+  "api.siliconflow.cn",
+  "api.lingyiwanwu.com",
+  "openrouter.ai",
+  "api.together.xyz",
+  "api.fireworks.ai",
+  "api.mistral.ai",
+  "api.x.ai",
+]);
+
+// ---------- KV 全局限流 ----------
+// 部署前需在 Cloudflare 后台创建 KV namespace 并在 Pages 项目设置中绑定为 CHAT_RATE_KV。
+// 未绑定 KV 时自动降级为单 isolate 内存限流（行为与历史版本一致，不炸线上）。
+const KV_RATE_WINDOW_MS = 60_000;
+const KV_RATE_MAX_REQUESTS = 60;
+const KV_RETRY_MAX = 2;
+
+// 单 isolate 内存限流（KV 降级兜底；零外部绑定、零日志、不留存密钥与对话内容）
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 60;
 const MAX_INFLIGHT_PER_IP = 6;
 const MAX_RATE_TRACKED_IPS = 2048;
 const rateBuckets = new Map();
 const inflightByIp = new Map();
+
+// ---------- Turnstile 扩展点（暂未启用） ----------
+// 后续接入人机校验时：在 Pages 项目配置 TURNSTILE_SECRET_KEY binding，并在
+// handleApiChat 入口（Origin 校验通过后）校验请求头 X-CLess-Turnstile-Token；
+// PWA 端按需加载 widget 后把 token 塞进同一请求头即可，Worker 端校验逻辑见 verifyTurnstileToken。
+const TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
 function jsonError(error, status, extraHeaders = {}) {
   return new Response(JSON.stringify({ error }), {
@@ -90,6 +123,9 @@ function validateChatTarget(raw) {
   if (u.username || u.password) return null;
   if (isPrivateHost(u.hostname)) return null;
   if (!/\/chat\/completions$/i.test(u.pathname)) return null;
+  // 端点白名单：仅放行主流 OpenAI 兼容服务商的已知公网域名
+  const host = normalizeHost(u.hostname);
+  if (!ALLOWED_TARGET_HOSTS.has(host)) return null;
   return u.toString();
 }
 
@@ -133,11 +169,57 @@ function isAllowedChatCaller(request, selfOrigin) {
 }
 
 function getClientIp(request) {
+  // Cloudflare 边缘恒注入 CF-Connecting-IP，缺失时按未知处理（不信任可伪造的转发头）
   const cfIp = request.headers.get("CF-Connecting-IP");
-  if (cfIp) return cfIp.trim();
-  const xff = request.headers.get("X-Forwarded-For");
-  if (xff) return xff.split(",")[0].trim() || "unknown";
-  return "unknown";
+  return cfIp ? cfIp.trim() : "unknown";
+}
+
+// ---------- KV 全局限流（跨 isolate 计数） ----------
+// key: rl:<ip>:<窗口起始秒>，value: 计数；TTL 略大于窗口自动清理。
+// KV 写入存在秒级传播延迟，全局限流是「尽力而为」的收敛而非精确配额；
+// 内存 Map 并发计数仍在，双重兜底。部署需绑定 KV namespace 为 CHAT_RATE_KV。
+async function consumeKvRateQuota(kv, ip, now = Date.now()) {
+  if (!kv || typeof kv.put !== "function") return null; // 未绑定 KV → 交回内存限流
+  const windowStart = Math.floor(now / KV_RATE_WINDOW_MS);
+  const key = `rl:${ip}:${windowStart}`;
+  for (let attempt = 0; attempt <= KV_RETRY_MAX; attempt++) {
+    let count = 0;
+    try {
+      const raw = await kv.get(key);
+      count = raw ? Number(raw) || 0 : 0;
+    } catch {
+      return null; // KV 读取故障 → 降级内存限流，不打挂用户请求
+    }
+    if (count >= KV_RATE_MAX_REQUESTS) {
+      return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((KV_RATE_WINDOW_MS - (now - windowStart * KV_RATE_WINDOW_MS)) / 1000)) };
+    }
+    try {
+      await kv.put(key, String(count + 1), { expirationTtl: Math.ceil(KV_RATE_WINDOW_MS / 1000) + 30 });
+      return { allowed: true, retryAfterSec: 0 };
+    } catch {
+      if (attempt === KV_RETRY_MAX) return null; // KV 写入持续故障 → 降级内存限流
+    }
+  }
+  return null;
+}
+
+// ---------- Turnstile 扩展点（暂未启用，仅当 Worker 配置了 secret 时生效） ----------
+async function verifyTurnstileToken(request, env) {
+  const secret = env?.TURNSTILE_SECRET_KEY;
+  if (!secret) return { enforced: false, ok: true }; // 未配置 → 行为与历史版本一致
+  const token = request.headers.get("X-CLess-Turnstile-Token") || "";
+  if (!token) return { enforced: true, ok: false };
+  try {
+    const res = await fetch(TURNSTILE_VERIFY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ secret, response: token }).toString(),
+    });
+    const data = await res.json().catch(() => null);
+    return { enforced: true, ok: Boolean(data && data.success) };
+  } catch {
+    return { enforced: true, ok: false };
+  }
 }
 
 function pruneExpiredBuckets(now) {
@@ -190,7 +272,7 @@ async function readBodyWithLimit(request, maxBytes) {
   return merged;
 }
 
-async function handleApiChat(request, selfOrigin) {
+async function handleApiChat(request, selfOrigin, env) {
   const caller = isAllowedChatCaller(request, selfOrigin);
   if (!caller.ok) {
     return jsonError("Forbidden origin", 403, { Vary: "Origin" });
@@ -205,13 +287,19 @@ async function handleApiChat(request, selfOrigin) {
       headers: {
         ...corsHeaders,
         "Access-Control-Allow-Methods": "POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-CLess-Target",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-CLess-Target, X-CLess-Turnstile-Token",
         "Access-Control-Max-Age": "86400",
       },
     });
   }
   if (request.method !== "POST") {
     return jsonError("Method Not Allowed", 405, corsHeaders);
+  }
+
+  // Turnstile 人机校验：仅当 Worker 配置了 TURNSTILE_SECRET_KEY 时强制，未配置行为不变
+  const turnstile = await verifyTurnstileToken(request, env);
+  if (turnstile.enforced && !turnstile.ok) {
+    return jsonError("Turnstile verification failed", 403, corsHeaders);
   }
 
   const contentType = (request.headers.get("Content-Type") || "").toLowerCase();
@@ -234,7 +322,11 @@ async function handleApiChat(request, selfOrigin) {
   }
 
   const clientIp = getClientIp(request);
-  const quota = consumeRateQuota(clientIp);
+  // 全局 KV 限流优先（跨 isolate），未绑定 KV 或 KV 故障时降级单 isolate 内存限流
+  let quota = await consumeKvRateQuota(env?.CHAT_RATE_KV, clientIp);
+  if (!quota) {
+    quota = consumeRateQuota(clientIp);
+  }
   if (!quota.allowed) {
     return jsonError("Too many requests, please retry later", 429, {
       ...corsHeaders,
@@ -375,7 +467,6 @@ async function handleLatestJson(selfOrigin) {
     apkFileName: apkName,
     assetSize: apk?.size || 0,
     apkUrl: `${origin}/dl/${tag}/${apkName}`,
-    mirrorUrl: `https://ghfast.top/${githubUrl}`,
     githubUrl,
     releasesUrl: latest.html_url || `https://github.com/${REPO}/releases`,
   };
@@ -460,7 +551,7 @@ export default {
       return jsonError("Bad Request", 400);
     }
     if (url.pathname === "/api/chat") {
-      return handleApiChat(request, url.origin);
+      return handleApiChat(request, url.origin, env);
     }
     if (url.pathname.startsWith("/api/")) {
       return jsonError("Not Found", 404);

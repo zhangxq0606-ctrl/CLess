@@ -72,6 +72,18 @@ if (existsSync(siteIndexPath)) {
   writeFileSync(siteIndexPath, siteHtml, "utf8");
 }
 
+// 隐私声明页同样注入 styles.css 内容哈希，保证样式与首页同步更新
+const privacyIndexPath = join(OUT_DIR, "privacy.html");
+if (existsSync(privacyIndexPath)) {
+  let privacyHtml = readFileSync(privacyIndexPath, "utf8");
+  const cssFile = join(OUT_DIR, "styles.css");
+  if (existsSync(cssFile)) {
+    const hash = createHash("sha256").update(readFileSync(cssFile)).digest("hex").slice(0, 8);
+    privacyHtml = privacyHtml.replaceAll("./styles.css", `./styles.css?v=${hash}`);
+  }
+  writeFileSync(privacyIndexPath, privacyHtml, "utf8");
+}
+
 // 同步官网根部所需的品牌图标，复用唯一图标源
 const iconSrc = join(APP_DIR, "public");
 if (existsSync(join(iconSrc, "favicon.svg"))) {
@@ -86,6 +98,7 @@ if (existsSync(join(iconSrc, "icons", "apple-touch-icon.png"))) {
 console.log("[3/3] 校验部署产物完整性与零密钥泄露...");
 const required = [
   "index.html",
+  "privacy.html",
   "styles.css",
   "app.js",
   "assets/qr-cless.svg",

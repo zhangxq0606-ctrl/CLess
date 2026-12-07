@@ -61,3 +61,11 @@
 - **打包中断导致本地调试 Key 未还原**：执行 `npm run release:restore-key`（优先从 `.tmp/release-key-backup/` 还原，缺失则由 `.env.local` 重生成）。
 - **APK 体检发现问题**：Release 尚未公开前直接删除草稿重打，零线上影响；若已公开，立即将错误 Release 切回 Draft 或删除并在 Cloudflare Pages 后台回滚官网部署。
 - **官网/PWA 上线异常**：在 Cloudflare Pages（项目 `cless`）Deployments 列表对上一个正常版本点 **Rollback to this deployment**，秒级回退。
+
+## 五、边缘 Worker 部署前提（/api/chat）
+
+> **部署前一次性配置**（未配置不炸线上，自动降级）：
+
+1. **KV 全局限流（已配置）**：KV namespace `cless_chat_rate`（id `262e951f93cf4cc793b8662c55260e70`）已创建，经仓库根 [wrangler.toml](../wrangler.toml) 声明绑定 `CHAT_RATE_KV`，随 `release:deploy-web` 部署自动生效，无需后台手动操作。未绑定 KV 的旧部署自动退回单实例内存限流（行为与历史版本一致）。
+2. **Turnstile 人机校验（可选，暂未启用）**：Worker 已预留校验逻辑，配置 `TURNSTILE_SECRET_KEY` 变量即自动强制；未配置时行为不变。启用前需先在 PWA 客户端接入 widget 并携带 `X-CLess-Turnstile-Token` 请求头（见 `_worker.js` 内 Turnstile 扩展点注释）。
+3. **目标端点白名单**：`/api/chat` 仅转发主流 OpenAI 兼容服务商（`website/_worker.js` 顶部 `ALLOWED_TARGET_HOSTS`），新增服务商改该常量并同步 `scripts/serve-pwa.mjs` 的同名清单。

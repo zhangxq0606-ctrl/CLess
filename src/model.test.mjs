@@ -52,6 +52,9 @@ import {
   compareSemver,
   formatBytesLabel,
   parseReleaseResponse,
+  extractExpectedSha256,
+  buildSumsUrl,
+  sha256Hex,
 } from "./model.mjs";
 
 const SETTINGS = { startDate: "2026-09-07", totalWeeks: 18, sectionsCount: 12, sections: generateSectionsFromRule(undefined, 12) };
@@ -1092,7 +1095,8 @@ await (async () => {
     const workerSrc = readFileSync(workerPath, "utf8");
     const { default: worker } = await import(`data:text/javascript;base64,${Buffer.from(workerSrc, "utf8").toString("base64")}`);
     const fakeEnv = { ASSETS: { fetch: () => new Response("asset-ok", { status: 200 }) } };
-    const callWorker = (path, init = {}) => worker.fetch(new Request(`https://cless.captainxq.me${path}`, init), fakeEnv);
+    const callWorker = (path, init = {}, envOverride = null) =>
+      worker.fetch(new Request(`https://cless.captainxq.me${path}`, init), envOverride || fakeEnv);
 
     // 1. 路径白名单与方法白名单
     const r404 = await callWorker("/api/unknown", { method: "POST" });
@@ -1120,7 +1124,7 @@ await (async () => {
     });
     eq(r415.status, 415, "非 JSON Content-Type 应拦截为 415");
 
-    // 2. SSRF 目标校验（含 IPv6 方括号、CGNAT、云元数据、userinfo、http）
+    // 2. SSRF 目标校验（含 IPv6 方括号、CGNAT、云元数据、userinfo、http）与端点白名单
     const badTargets = [
       "http://api.deepseek.com/chat/completions",
       "https://127.0.0.1/chat/completions",
@@ -1130,6 +1134,9 @@ await (async () => {
       "https://100.64.0.1/chat/completions",
       "https://user:pass@api.deepseek.com/chat/completions",
       "https://api.deepseek.com/v1/models",
+      // 白名单外域名：即使公网 HTTPS /chat/completions 也必须拦截
+      "https://evil.example.com/chat/completions",
+      "https://api.deepseek.com.evil.io/chat/completions",
     ];
     for (const target of badTargets) {
       const res = await callWorker("/api/chat", {
@@ -1204,7 +1211,7 @@ await (async () => {
     });
     eq(r502Redir.status, 502, "上游 302 重定向必须被拦截返回 502");
 
-    // 5. 单 IP 轻量限流验证（第 61 次触发 429）
+    // 5. 单 IP 轻量限流验证（第 61 次触发 429；测试环境未绑定 KV，走内存降级路径）
     globalThis.fetch = async () => new Response("{}", { status: 200 });
     let hit429 = false;
     for (let i = 0; i < 61; i++) {
@@ -1226,6 +1233,20 @@ await (async () => {
       }
     }
     eq(hit429, true, "超过每分钟 60 次后应触发 429 限流");
+
+    // 6. 纯文本 KV 伪造绑定（非 put 函数）应优雅降级，不炸透传主链路
+    const rDegrade = await callWorker("/api/chat", {
+      method: "POST",
+      headers: {
+        Origin: "https://cless.captainxq.me",
+        "Content-Type": "application/json",
+        "X-CLess-Target": "https://api.deepseek.com/chat/completions",
+        Authorization: "Bearer sk-test-token",
+        "CF-Connecting-IP": "198.51.100.30",
+      },
+      body: JSON.stringify({ model: "deepseek-chat", messages: [{ role: "user", content: "OK" }] }),
+    }, { ASSETS: fakeEnv.ASSETS, CHAT_RATE_KV: { get: async () => null } });
+    eq(rDegrade.status, 200, "KV 降级绑定（仅 get）应回退内存限流并成功透传");
 
     pass++;
     console.log(`通过  ${testName}`);
@@ -1443,6 +1464,43 @@ check("版本更新元数据层：语义版本比对、体积格式化与发布�
   const empty = parseReleaseResponse({}, "v0.1.2");
   eq(empty.hasRelease, false, "空版本字段应返回 hasRelease=false");
 });
+
+check("APK 完整性校验纯逻辑：SUMS 解析、清单地址推导与 SHA-256 摘要", () => {
+  // SHA256SUMS.txt 标准格式（sha256sum 兼容：哈希 + 两个空格 + 文件名）
+  const sums = "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942af4cb3  CLess_0.1.2.apk\n" +
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  SHA256SUMS.txt\n";
+  eq(
+    extractExpectedSha256(sums, "CLess_0.1.2.apk"),
+    "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942af4cb3",
+    "按文件名命中期望哈希"
+  );
+  eq(extractExpectedSha256(sums, "CLess_9.9.9.apk"), "", "清单中不存在的文件名返回空");
+  eq(extractExpectedSha256("", "CLess_0.1.2.apk"), "", "空清单返回空");
+  eq(extractExpectedSha256("not-a-valid-line", "CLess_0.1.2.apk"), "", "非法行不参与匹配");
+
+  eq(
+    buildSumsUrl("https://cless.captainxq.me/dl/v0.1.2/CLess_0.1.2.apk"),
+    "https://cless.captainxq.me/dl/v0.1.2/SHA256SUMS.txt",
+    "APK 地址推导同目录 SHA256SUMS.txt"
+  );
+  eq(buildSumsUrl("https://cless.captainxq.me/dl/v0.1.2/SHA256SUMS.txt"), "", "非 .apk 地址拒绝推导");
+  eq(buildSumsUrl("https://x.me/apk?token=1"), "", "无文件名 URL 拒绝推导");
+
+  // 纯 JS SHA-256 与 Node crypto 交叉验证（空串 / 短串 / 长串 / 中文）
+  const { createHash } = awaitImportCrypto();
+  const cases = [new Uint8Array(0), new TextEncoder().encode("abc"), new TextEncoder().encode("课表本该如此 Less")];
+  const long = new Uint8Array(1024 * 1024 + 13);
+  for (let i = 0; i < long.length; i++) long[i] = i % 251;
+  cases.push(long);
+  for (const [i, c] of cases.entries()) {
+    const expected = createHash("sha256").update(c).digest("hex");
+    eq(sha256Hex(c), expected, `SHA-256 交叉验证用例 #${i}`);
+  }
+});
+
+// 测试内动态取 node:crypto（不污染源码 import 面）
+import { createHash } from "node:crypto";
+function awaitImportCrypto() { return { createHash }; }
 
 console.log(`\n结果: ${pass} 通过 / ${fail} 失败`);
 if (fail > 0) process.exit(1);

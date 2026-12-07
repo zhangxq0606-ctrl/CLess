@@ -125,11 +125,11 @@
           立即刷新更新
         </button>
         <text
-          v-if="isAndroid && (updateInfo.mirrorUrl || updateInfo.releasesUrl)"
+          v-if="isAndroid && updateInfo.releasesUrl"
           class="ab-upd-alt"
-          @click="openExternalUrl(updateInfo.mirrorUrl || updateInfo.releasesUrl)"
+          @click="openExternalUrl(updateInfo.releasesUrl)"
         >
-          使用备用镜像下载
+          到 GitHub 下载
         </text>
       </view>
     </view>
@@ -264,10 +264,10 @@ async function startApkUpdate() {
   try {
     await downloadAndInstallApk(updateInfo.value.apkUrl, (pct) => { downloadPct.value = pct; });
   } catch (e) {
-    const fallback = updateInfo.value.mirrorUrl || updateInfo.value.apkUrl;
+    const fallback = updateInfo.value.githubUrl || updateInfo.value.releasesUrl || updateInfo.value.apkUrl;
     uni.showModal({
       title: "应用内下载受阻",
-      content: `${String(e.message || e).slice(0, 140)}。是否改用系统浏览器下载？`,
+      content: `${String(e.message || e).slice(0, 140)}。是否到 GitHub 下载安装包？`,
       confirmText: "浏览器下载",
       success: (res) => { if (res.confirm && fallback) openExternalUrl(fallback); },
     });

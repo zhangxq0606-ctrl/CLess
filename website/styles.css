@@ -781,6 +781,31 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .footer-meta a { transition: color 0.16s ease; }
 .footer-meta a:hover { color: var(--text-main); }
 
+/* ---------- 隐私声明页 ---------- */
+.privacy-wrap { padding: 42px 0 56px; }
+.privacy-wrap h1 {
+  font-size: 26px; font-weight: 700; letter-spacing: -0.01em;
+  color: var(--text-main); margin: 0 0 6px;
+}
+.privacy-updated { margin: 0 0 26px; font-size: 12.5px; color: var(--text-muted); }
+.privacy-card {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-subtle);
+  padding: 20px 22px;
+  margin-bottom: 14px;
+}
+.privacy-card h2 {
+  font-size: 16.5px; font-weight: 700; color: var(--text-main);
+  margin: 0 0 8px;
+}
+.privacy-card p { margin: 0; font-size: 14px; line-height: 1.75; color: var(--text-sub); }
+.privacy-card strong { color: var(--text-main); font-weight: 600; }
+.privacy-foot {
+  margin: 22px 0 0; font-size: 13px; color: var(--text-muted);
+}
+.privacy-foot a { color: var(--accent); }
+
 @media (max-width: 420px) {
   .container { padding: 0 16px; }
 }

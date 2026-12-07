@@ -13,6 +13,9 @@
         <text class="field-lbl">模型名称</text>
         <input class="sv-line-inp" :value="aiForm.model" @input="aiForm.model = $event.detail.value" placeholder="deepseek-chat" />
       </view>
+      <view class="ai-privacy-note">
+        <text class="ai-privacy-txt">隐私说明：AI 调用会把课表上下文发送到您自配的模型服务商，请使用您信任的服务；不配置 AI 时全部功能离线可用，课表数据始终只存本机。</text>
+      </view>
       <view class="row-actions">
         <button class="btn ghost flex1" @click="saveAiCfg">保存</button>
         <button class="btn primary flex1" :disabled="testingAi" @click="runAiTest">{{ testingAi ? "测试中" : "测试连接" }}</button>
@@ -78,4 +81,11 @@ async function runAiTest() {
   color: var(--kb-text-main);
 }
 .row-actions { display: flex; gap: 14rpx; margin-top: 20rpx; }
+.ai-privacy-note {
+  margin-top: 24rpx;
+  padding: 18rpx 22rpx;
+  border-radius: 16rpx;
+  background: var(--kb-card-border);
+}
+.ai-privacy-txt { font-size: 22rpx; line-height: 1.6; color: var(--kb-text-muted); }
 </style>

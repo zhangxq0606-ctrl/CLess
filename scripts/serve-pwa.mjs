@@ -36,12 +36,31 @@ function isPrivateHost(host) {
   return false;
 }
 
+// 与线上 _worker.js 的 ALLOWED_TARGET_HOSTS 白名单保持一致（新增服务商时两处同步）
+const ALLOWED_TARGET_HOSTS = new Set([
+  "api.deepseek.com",
+  "api.openai.com",
+  "api.moonshot.cn",
+  "api.moonshot.ai",
+  "open.bigmodel.cn",
+  "dashscope.aliyuncs.com",
+  "ark.cn-beijing.volces.com",
+  "api.siliconflow.cn",
+  "api.lingyiwanwu.com",
+  "openrouter.ai",
+  "api.together.xyz",
+  "api.fireworks.ai",
+  "api.mistral.ai",
+  "api.x.ai",
+]);
+
 function validateTargetUrl(raw) {
   let u;
   try { u = new URL(String(raw || "").trim()); } catch { return null; }
   if (u.protocol !== "https:") return null;
   if (isPrivateHost(u.hostname)) return null;
   if (!/\/chat\/completions$/i.test(u.pathname)) return null;
+  if (!ALLOWED_TARGET_HOSTS.has(String(u.hostname).toLowerCase())) return null;
   return u.toString();
 }
 
