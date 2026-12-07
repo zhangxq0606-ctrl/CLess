@@ -175,8 +175,9 @@ export function restoreLocalKey(root) {
 }
 
 export function assertChangelogHasVersion(root, version) {
-  const updaterPath = join(root, "app", "src", "composables", "updater.js");
-  const raw = readFileSync(updaterPath, "utf8");
+  // CHANGELOG_RELEASES 自底层重构后事实源在 app/src/core/release-meta.js（updater.js 仅 re-export）
+  const metaPath = join(root, "app", "src", "core", "release-meta.js");
+  const raw = readFileSync(metaPath, "utf8");
   const re = new RegExp(`version:\\s*["']v${version.replace(/\./g, "\\.")}["']`);
   if (!re.test(raw)) {
     throw new Error(`app/src/composables/updater.js 的 CHANGELOG_RELEASES 缺少 v${version} 更新日志，请先补充后再执行 prep。`);

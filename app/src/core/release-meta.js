@@ -7,6 +7,16 @@ export const RELEASES_URL = "https://github.com/zhangxq0606-ctrl/CLess/releases"
 
 export const CHANGELOG_RELEASES = [
   {
+    version: "v0.1.3",
+    date: "2026-12-07",
+    items: [
+      { tag: "安全", text: "应用内更新下载完成后自动校验安装包完整性（SHA-256），校验不一致立即停止安装，防止损坏或被篡改的包进入手机" },
+      { tag: "安全", text: "网页版 AI 接口收紧为目标服务商白名单并新增全局限流，防止被脚本滥用" },
+      { tag: "安全", text: "下载兜底链接移除第三方镜像，统一走 GitHub 官方通道；官网新增隐私说明页" },
+      { tag: "优化", text: "设置页 AI 面板明示数据流向：课表数据始终只存本机，不配置 AI 时全部功能离线可用" },
+    ],
+  },
+  {
     version: "v0.1.2",
     date: "2026-12-06",
     items: [
