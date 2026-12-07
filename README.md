@@ -4,6 +4,8 @@
 
 # CLess
 
+**中文** | [English](README_EN.md)
+
 **课表本该如此 Less** —— 零广告、本地优先、能「说一句话改课」的轻盈大学课表
 
 [![Release](https://img.shields.io/github/v/release/zhangxq0606-ctrl/CLess?color=166573&label=Release)](https://github.com/zhangxq0606-ctrl/CLess/releases)
