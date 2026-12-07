@@ -70,7 +70,9 @@ export function runCloudPack(root) {
           certalias = list.trim();
           break;
         }
-      } catch {}
+      } catch {
+        /* 非 JSON 输出行跳过，继续向上扫描 */
+      }
     }
     if (!certalias) {
       throw new Error(`未能自动读取证书别名（返回：${raw.trim().slice(-240)}），请确认密码正确或手动填写 CLESS_CERT_ALIAS。`);
@@ -109,11 +111,17 @@ export function runCloudPack(root) {
   try {
     try {
       execFileSync(cliPath, ["project", "open", "--path", appDir], { stdio: "ignore", timeout: 15000 });
-    } catch {}
+    } catch {
+      /* HBuilderX 已打开该项目或无需预打开时继续打包 */
+    }
     packOut = execFileSync(cliPath, ["pack", "--config", cfgPath], { cwd: root, encoding: "utf8" });
     process.stdout.write(packOut);
   } finally {
-    try { rmSync(cfgPath, { force: true }); } catch {}
+    try {
+      rmSync(cfgPath, { force: true });
+    } catch (err) {
+      console.warn("警告：临时打包配置清理失败：", err?.message || err);
+    }
   }
 
   let newest = findNewestApk(apkDir, startedAt);

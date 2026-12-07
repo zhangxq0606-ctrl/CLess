@@ -32,7 +32,11 @@
       img.classList.toggle("is-shown", img.dataset.shotSkin === key);
     });
     if (save) {
-      try { localStorage.setItem("cless_site_theme", key); } catch (e) {}
+      try {
+        localStorage.setItem("cless_site_theme", key);
+      } catch {
+        /* 隐私模式或存储禁用时跳过主题记忆 */
+      }
     }
   }
 

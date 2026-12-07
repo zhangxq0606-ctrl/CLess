@@ -86,9 +86,13 @@ function syncNativeBackground(bg, themeMeta = null) {
             isDark: Boolean(themeMeta.isDark),
           }));
         }
-      } catch {}
+      } catch {
+        /* 隐私模式或 localStorage 配额受限时跳过启动配色缓存 */
+      }
     }
-  } catch {}
+  } catch {
+    /* 非浏览器或受限 DOM 环境跳过网页底色同步 */
+  }
   try {
     if (typeof plus === "undefined") return;
     // currentWebview() 在 v3 逻辑层是代理窗口，setStyle background 同步 WebView 层底色
@@ -113,7 +117,9 @@ function syncNativeBackground(bg, themeMeta = null) {
           // android.R.id.content 恒定资源 ID
           const content = plus.android.invoke(main, "findViewById", 0x01020002);
           if (content) plus.android.invoke(content, "setBackgroundColor", colorInt);
-        } catch {}
+        } catch {
+          /* 部分 Android ROM 不支持动态修改 Window/DecorView 底色，忽略以免阻断渲染 */
+        }
       };
       try {
         const runnable = plus.android.implements("java.lang.Runnable", { run: paint });
@@ -122,7 +128,9 @@ function syncNativeBackground(bg, themeMeta = null) {
         paint();
       }
     }
-  } catch {}
+  } catch {
+    /* 原生容器未就绪或非 HTML5+ 环境时跳过原生底色同步 */
+  }
 }
 
 export function refreshToday() {
@@ -136,12 +144,16 @@ function detectSystemDark() {
     const info = uni.getSystemInfoSync();
     if (info.osTheme === "dark" || info.hostTheme === "dark" || info.theme === "dark") return true;
     if (info.osTheme === "light" || info.hostTheme === "light" || info.theme === "light") return false;
-  } catch {}
+  } catch {
+    /* 部分宿主端未实现 getSystemInfoSync，回退至 matchMedia */
+  }
   try {
     if (typeof window !== "undefined" && window.matchMedia) {
       return window.matchMedia("(prefers-color-scheme: dark)").matches;
     }
-  } catch {}
+  } catch {
+    /* 无 DOM matchMedia 能力时回退默认浅色 */
+  }
   return false;
 }
 
@@ -155,13 +167,17 @@ function ensureThemeListener() {
         systemIsDarkRef.value = res?.theme === "dark";
       });
     }
-  } catch {}
+  } catch {
+    /* 部分运行端不支持 uni.onThemeChange 监听 */
+  }
   try {
     if (typeof window !== "undefined" && window.matchMedia) {
       const mq = window.matchMedia("(prefers-color-scheme: dark)");
       mq.addEventListener?.("change", (e) => { systemIsDarkRef.value = e.matches; });
     }
-  } catch {}
+  } catch {
+    /* 无浏览器 matchMedia 事件能力时跳过系统主题监听 */
+  }
 }
 
 function syncStatusBarStyle(isDark) {
@@ -169,7 +185,9 @@ function syncStatusBarStyle(isDark) {
     if (typeof plus !== "undefined" && plus.navigator?.setStatusBarStyle) {
       plus.navigator.setStatusBarStyle(isDark ? "light" : "dark");
     }
-  } catch {}
+  } catch {
+    /* 非 HTML5+ 或无状态栏控制权限时忽略 */
+  }
 }
 
 function readStorage(key) {
@@ -189,7 +207,9 @@ function syncBootSplashFlag(showSplash) {
     if (typeof window !== "undefined" && window.localStorage) {
       window.localStorage.setItem("kb_show_splash", showSplash === false ? "0" : "1");
     }
-  } catch {}
+  } catch {
+    /* 隐私模式或存储禁用时跳过开屏开关缓存 */
+  }
 }
 
 function loadSettingsFromStorage() {

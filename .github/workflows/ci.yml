@@ -27,9 +27,15 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: app/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
+      - name: Install root lint dependencies
+        run: npm ci
       - name: Install app dependencies
         run: npm --prefix app ci
+      - name: Run ESLint static checks
+        run: npm run lint
       - name: Run core unit tests
         run: npm run test
       - name: Check version consistency

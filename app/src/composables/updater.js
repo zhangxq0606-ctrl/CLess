@@ -20,7 +20,11 @@ function readLocalText(key) {
 }
 
 function writeLocalText(key, val) {
-  try { uni.setStorageSync(key, String(val)); } catch {}
+  try {
+    uni.setStorageSync(key, String(val));
+  } catch {
+    /* 辅助更新时间戳写入失败不阻断检查流程 */
+  }
 }
 
 export const latestUpdateRef = ref(null);
@@ -115,7 +119,9 @@ export async function checkWebAppUpdate() {
       window.__clessUpdateWaiting = true;
       return { ready: true };
     }
-    await reg.update().catch(() => {});
+    await reg.update().catch((err) => {
+      console.warn("[updater] sw update check failed:", err?.message || err);
+    });
     if (reg.waiting && navigator.serviceWorker.controller) {
       window.__clessUpdateWaiting = true;
       return { ready: true };
@@ -153,10 +159,20 @@ export async function applyWebAppRefresh() {
     }
     if ("serviceWorker" in navigator) {
       const reg = await navigator.serviceWorker.getRegistration();
-      if (reg) await reg.update().catch(() => {});
+      if (reg) {
+        await reg.update().catch((err) => {
+          console.warn("[updater] sw update before reload failed:", err?.message || err);
+        });
+      }
     }
-  } catch {}
-  try { window.location.reload(); } catch {}
+  } catch {
+    /* 清理旧缓存失败时仍继续执行页面重载 */
+  }
+  try {
+    window.location.reload();
+  } catch {
+    /* 非浏览器环境无 reload 能力 */
+  }
 }
 
 export function openExternalUrl(url) {
@@ -171,7 +187,9 @@ export function openExternalUrl(url) {
       window.open(clean, "_blank", "noopener,noreferrer");
       return;
     }
-  } catch {}
+  } catch {
+    /* 直接拉起外部浏览器失败，降级为复制链接 */
+  }
   uni.setClipboardData({
     data: clean,
     success: () => uni.showToast({ title: "链接已复制，请在浏览器打开", icon: "none" }),
@@ -279,6 +297,8 @@ export function silentCheckAndroidUpdate(currentVersion, delayMs = 3200) {
     writeLocalText(LAST_CHECK_KEY, Date.now());
     try {
       await checkLatestRelease(currentVersion);
-    } catch {}
+    } catch {
+      /* 启动后 24h 静默检查失败不打扰用户 */
+    }
   }, delayMs);
 }

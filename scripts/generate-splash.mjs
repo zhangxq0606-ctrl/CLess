@@ -49,7 +49,9 @@ async function waitCdp(port) {
       const list = await r.json();
       const page = list.find((t) => t.type === "page");
       if (page?.webSocketDebuggerUrl) return page.webSocketDebuggerUrl;
-    } catch {}
+    } catch {
+      /* Edge CDP 尚未监听就绪，继续轮询 */
+    }
     await new Promise((r) => setTimeout(r, 150));
   }
   throw new Error("Edge CDP 启动超时");
@@ -115,5 +117,9 @@ print(f"generated ${t.name}.9.png ({out.size[0]}x{out.size[1]})")
   ws.close();
 } finally {
   proc.kill();
-  try { fs.rmSync(TMP_DIR, { recursive: true, force: true }); } catch {}
+  try {
+    fs.rmSync(TMP_DIR, { recursive: true, force: true });
+  } catch {
+    /* 临时构建目录清理失败不覆盖主流程结果 */
+  }
 }

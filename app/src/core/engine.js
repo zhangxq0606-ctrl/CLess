@@ -18,6 +18,19 @@ import {
   pickCourseColorIndex,
 } from "./time.js";
 
+export const ENGINE_ERROR_CODES = Object.freeze({
+  MISSING_TARGET: "MISSING_TARGET",
+  SESSION_NOT_FOUND: "SESSION_NOT_FOUND",
+  AMBIGUOUS_SESSION: "AMBIGUOUS_SESSION",
+  INVALID_BACKUP: "INVALID_BACKUP",
+});
+
+function createEngineError(code, message) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+
 // ---------- 导入清洗、去重 + 相邻节次合并 ----------
 export function mergeImportedCourses(list, options = {}) {
   const maxSection = clampInt(options?.maxSection, 1, MAX_SECTIONS_COUNT, MAX_SECTIONS_COUNT);
@@ -221,14 +234,12 @@ export function resolveWeek(bases, adjustments, settings, week) {
   const hits = (adjustments || []).filter(a => adjustmentHits(a, week, totalWeeks));
   for (const a of hits) {
     if (a.type === "cancel") {
-      let t;
-      try { t = findSession(sessions, a.target); }
-      catch (e) { if (String(e.message).includes("不唯一")) throw e; continue; }
+      const t = tryFindSession(sessions, a.target);
+      if (!t) continue;
       removeSession(sessions, t);
     } else if (a.type === "reschedule") {
-      let t;
-      try { t = findSession(sessions, a.target); }
-      catch (e) { if (String(e.message).includes("不唯一")) throw e; continue; }
+      const t = tryFindSession(sessions, a.target);
+      if (!t) continue;
       Object.assign(t, pickChange(a.change));
       t.from = `adj:${a.id}`;
     } else if (a.type === "add") {
@@ -257,11 +268,9 @@ export function resolveWeek(bases, adjustments, settings, week) {
         from: `adj:${a.id}`,
       });
     } else if (a.type === "swap") {
-      let t, w;
-      try {
-        t = findSession(sessions, a.target);
-        w = findSession(sessions, a.swapWith);
-      } catch (e) { if (String(e.message).includes("不唯一")) throw e; continue; }
+      const t = tryFindSession(sessions, a.target);
+      const w = t ? tryFindSession(sessions, a.swapWith) : null;
+      if (!t || !w) continue;
       const tOrig = pick(t);
       const wOrig = pick(w);
       Object.assign(t, wOrig);
@@ -304,16 +313,25 @@ function pickChange(ch) {
   return out;
 }
 function findSession(sessions, locator) {
-  if (!locator) throw new Error("缺 target");
+  if (!locator) throw createEngineError(ENGINE_ERROR_CODES.MISSING_TARGET, "缺 target");
   if (locator.sessionId) {
     const t = sessions.find(s => s.id === locator.sessionId);
-    if (!t) throw new Error(`target 会话本周不存在: ${locator.sessionId}`);
+    if (!t) throw createEngineError(ENGINE_ERROR_CODES.SESSION_NOT_FOUND, `target 会话本周不存在: ${locator.sessionId}`);
     return t;
   }
   const cands = sessions.filter(s => (!locator.course || s.course.includes(locator.course)) && (!locator.weekday || s.weekday === locator.weekday));
-  if (cands.length === 0) throw new Error(`找不到目标课程: ${JSON.stringify(locator)}`);
-  if (cands.length > 1) throw new Error(`目标不唯一（${cands.length} 条），应先反问: ${JSON.stringify(locator)}`);
+  if (cands.length === 0) throw createEngineError(ENGINE_ERROR_CODES.SESSION_NOT_FOUND, `找不到目标课程: ${JSON.stringify(locator)}`);
+  if (cands.length > 1) throw createEngineError(ENGINE_ERROR_CODES.AMBIGUOUS_SESSION, `目标不唯一（${cands.length} 条），应先反问: ${JSON.stringify(locator)}`);
   return cands[0];
+}
+
+function tryFindSession(sessions, locator) {
+  try {
+    return findSession(sessions, locator);
+  } catch (e) {
+    if (e?.code === ENGINE_ERROR_CODES.AMBIGUOUS_SESSION) throw e;
+    return null;
+  }
 }
 function removeSession(sessions, t) { const i = sessions.indexOf(t); if (i >= 0) sessions.splice(i, 1); }
 
@@ -402,9 +420,9 @@ export function exportBackupPayload(settings, bases, adjustments) {
 export function parseBackupPayload(jsonText) {
   let obj;
   try { obj = JSON.parse(String(jsonText || "")); }
-  catch { throw new Error("剪贴板内容不是有效的 JSON 备份"); }
+  catch { throw createEngineError(ENGINE_ERROR_CODES.INVALID_BACKUP, "剪贴板内容不是有效的 JSON 备份"); }
   if (!obj || obj.app !== "kebiao-ai" || !Array.isArray(obj.bases)) {
-    throw new Error("不是 kebiao-ai 课表备份格式");
+    throw createEngineError(ENGINE_ERROR_CODES.INVALID_BACKUP, "不是 kebiao-ai 课表备份格式");
   }
   const settings = normalizeSettings(obj.settings);
   const now = Date.now();

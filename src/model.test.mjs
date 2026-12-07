@@ -1,13 +1,16 @@
 // 数据模型与纯逻辑引擎测试
 // 运行：node src/model.test.mjs
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
 import {
   MAX_SECTIONS_COUNT,
+  ENGINE_ERROR_CODES,
   makeWeeks,
   bitmapFor,
   weekFromDate,
   resolveWeek,
-  detectConflicts,
   createDefaultSettings,
   normalizeSettings,
   generateSectionsFromRule,
@@ -20,7 +23,6 @@ import {
   sectionsFromTime,
   parseRelativeSectionShift,
   buildAdjustmentFromInstruction,
-  computeScheduleFacts,
   exportBackupPayload,
   parseBackupPayload,
   parseWeeksInput,
@@ -33,7 +35,6 @@ import {
   parseCourseFile,
   parseWeeksFromMeta,
   extractCoursesFromGrid,
-  gridToCompactText,
   formatUnparsedCellsForAi,
   registerExtractor,
   getExtractors,
@@ -1048,6 +1049,184 @@ check("底座14：开屏动画开关默认开启且支持显式关闭", () => {
   eq(normalizeSettings({}).showSplash, true, "旧配置缺失字段时默认开启");
   eq(normalizeSettings({ showSplash: false }).showSplash, false, "显式关闭后保持关闭");
 });
+
+check("引擎结构化错误码：AMBIGUOUS_SESSION 在 cancel/reschedule/swap 均抛出且缺失会话安全跳过", () => {
+  const dup = [...BASES, { id: "b6", course: "高等数学(2)", teacher: "李四", location: "A 楼 205", weekday: 2, startSection: 3, endSection: 4, weeks: makeWeeks(18, range(1, 18)) }];
+  const cases = [
+    { id: "e-cancel", type: "cancel", status: "active", anchorWeek: 8, scope: { kind: "this_week_only", weeks: null }, target: { course: "高等数学" } },
+    { id: "e-resched", type: "reschedule", status: "active", anchorWeek: 8, scope: { kind: "this_week_only", weeks: null }, target: { course: "高等数学" }, change: { weekday: 1, startSection: 1, endSection: 2 } },
+    { id: "e-swap-t", type: "swap", status: "active", anchorWeek: 8, scope: { kind: "this_week_only", weeks: null }, target: { course: "高等数学" }, swapWith: { sessionId: "b1" } },
+    { id: "e-swap-w", type: "swap", status: "active", anchorWeek: 8, scope: { kind: "this_week_only", weeks: null }, target: { sessionId: "b1" }, swapWith: { course: "高等数学" } },
+  ];
+  for (const adj of cases) {
+    let caught = null;
+    try { resolveWeek(dup, [adj], SETTINGS, 8); } catch (e) { caught = e; }
+    eq(caught?.code, ENGINE_ERROR_CODES.AMBIGUOUS_SESSION, `${adj.id} 应抛出 AMBIGUOUS_SESSION`);
+  }
+
+  // 不存在的会话应安全跳过（SESSION_NOT_FOUND 不阻断求值），坏备份抛出 INVALID_BACKUP
+  const missingAdj = { id: "e-miss", type: "cancel", status: "active", anchorWeek: 8, scope: { kind: "this_week_only", weeks: null }, target: { sessionId: "not-exist" } };
+  const safeRes = resolveWeek(BASES, [missingAdj], SETTINGS, 8);
+  eq(safeRes.sessions.length, BASES.length, "缺失目标会话的过期调整应安全跳过");
+
+  let backupErr = null;
+  try { parseBackupPayload("{bad"); } catch (e) { backupErr = e; }
+  eq(backupErr?.code, ENGINE_ERROR_CODES.INVALID_BACKUP, "非法备份 JSON 应抛出 INVALID_BACKUP");
+});
+
+// 边缘 Worker /api/chat 安全护栏离线测试（覆盖 Origin、SSRF、方法/路径白名单、JSON 校验、限流与防重定向）
+await (async () => {
+  const testName = "边缘护栏：_worker.js /api/chat 鉴源、SSRF、结构校验、限流与防重定向";
+  const origFetch = globalThis.fetch;
+  try {
+    const workerPath = resolve(dirname(fileURLToPath(import.meta.url)), "../website/_worker.js");
+    const workerSrc = readFileSync(workerPath, "utf8");
+    const { default: worker } = await import(`data:text/javascript;base64,${Buffer.from(workerSrc, "utf8").toString("base64")}`);
+    const fakeEnv = { ASSETS: { fetch: () => new Response("asset-ok", { status: 200 }) } };
+    const callWorker = (path, init = {}) => worker.fetch(new Request(`https://cless.captainxq.me${path}`, init), fakeEnv);
+
+    // 1. 路径白名单与方法白名单
+    const r404 = await callWorker("/api/unknown", { method: "POST" });
+    eq(r404.status, 404, "未登记 /api/* 路径应拦截为 404");
+
+    const r403NoOrigin = await callWorker("/api/chat", { method: "POST" });
+    eq(r403NoOrigin.status, 403, "无 Origin/Referer/Sec-Fetch-Site 的直连应拦截为 403");
+
+    const r403BadOrigin = await callWorker("/api/chat", {
+      method: "POST",
+      headers: { Origin: "https://evil.example" },
+    });
+    eq(r403BadOrigin.status, 403, "非白名单 Origin 应拦截为 403");
+
+    const r405 = await callWorker("/api/chat", {
+      method: "GET",
+      headers: { Origin: "https://cless.captainxq.me" },
+    });
+    eq(r405.status, 405, "GET /api/chat 应拦截为 405");
+
+    const r415 = await callWorker("/api/chat", {
+      method: "POST",
+      headers: { Origin: "https://cless.captainxq.me", "Content-Type": "text/plain" },
+      body: "hi",
+    });
+    eq(r415.status, 415, "非 JSON Content-Type 应拦截为 415");
+
+    // 2. SSRF 目标校验（含 IPv6 方括号、CGNAT、云元数据、userinfo、http）
+    const badTargets = [
+      "http://api.deepseek.com/chat/completions",
+      "https://127.0.0.1/chat/completions",
+      "https://[::1]/chat/completions",
+      "https://[::ffff:127.0.0.1]/chat/completions",
+      "https://169.254.169.254/chat/completions",
+      "https://100.64.0.1/chat/completions",
+      "https://user:pass@api.deepseek.com/chat/completions",
+      "https://api.deepseek.com/v1/models",
+    ];
+    for (const target of badTargets) {
+      const res = await callWorker("/api/chat", {
+        method: "POST",
+        headers: {
+          Origin: "https://cless.captainxq.me",
+          "Content-Type": "application/json",
+          "X-CLess-Target": target,
+          Authorization: "Bearer sk-test-token",
+        },
+        body: JSON.stringify({ model: "deepseek-chat", messages: [{ role: "user", content: "hi" }] }),
+      });
+      eq(res.status, 400, `非法目标应被拦截为 400: ${target}`);
+    }
+
+    // 3. 缺鉴权 / 坏负载 / 超体积
+    const r401 = await callWorker("/api/chat", {
+      method: "POST",
+      headers: {
+        Origin: "https://cless.captainxq.me",
+        "Content-Type": "application/json",
+        "X-CLess-Target": "https://api.deepseek.com/chat/completions",
+      },
+      body: "{}",
+    });
+    eq(r401.status, 401, "缺少 Authorization 应返回 401");
+
+    const r400BadPayload = await callWorker("/api/chat", {
+      method: "POST",
+      headers: {
+        Origin: "https://cless.captainxq.me",
+        "Content-Type": "application/json",
+        "X-CLess-Target": "https://api.deepseek.com/chat/completions",
+        Authorization: "Bearer sk-test-token",
+      },
+      body: JSON.stringify({ model: "x", messages: [] }),
+    });
+    eq(r400BadPayload.status, 400, "空 messages 数组应返回 400");
+
+    // 4. 合法透传 + 拒绝上游 3xx 重定向（防 redirect SSRF）
+    globalThis.fetch = async () => new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+    const r200 = await callWorker("/api/chat", {
+      method: "POST",
+      headers: {
+        Origin: "https://cless.captainxq.me",
+        "Content-Type": "application/json",
+        "X-CLess-Target": "https://api.deepseek.com/chat/completions",
+        Authorization: "Bearer sk-test-token",
+        "CF-Connecting-IP": "198.51.100.10",
+      },
+      body: JSON.stringify({ model: "deepseek-chat", messages: [{ role: "user", content: "OK" }] }),
+    });
+    eq(r200.status, 200, "合法 PWA 请求应成功透传");
+
+    globalThis.fetch = async () => new Response(null, {
+      status: 302,
+      headers: { Location: "http://169.254.169.254/latest" },
+    });
+    const r502Redir = await callWorker("/api/chat", {
+      method: "POST",
+      headers: {
+        Origin: "https://cless.captainxq.me",
+        "Content-Type": "application/json",
+        "X-CLess-Target": "https://api.deepseek.com/chat/completions",
+        Authorization: "Bearer sk-test-token",
+        "CF-Connecting-IP": "198.51.100.11",
+      },
+      body: JSON.stringify({ model: "deepseek-chat", messages: [{ role: "user", content: "OK" }] }),
+    });
+    eq(r502Redir.status, 502, "上游 302 重定向必须被拦截返回 502");
+
+    // 5. 单 IP 轻量限流验证（第 61 次触发 429）
+    globalThis.fetch = async () => new Response("{}", { status: 200 });
+    let hit429 = false;
+    for (let i = 0; i < 61; i++) {
+      const res = await callWorker("/api/chat", {
+        method: "POST",
+        headers: {
+          Origin: "https://cless.captainxq.me",
+          "Content-Type": "application/json",
+          "X-CLess-Target": "https://api.deepseek.com/chat/completions",
+          Authorization: "Bearer sk-test-token",
+          "CF-Connecting-IP": "198.51.100.22",
+        },
+        body: JSON.stringify({ model: "deepseek-chat", messages: [{ role: "user", content: "OK" }] }),
+      });
+      if (i < 60) eq(res.status, 200, `第 ${i + 1} 次请求应在限流配额内`);
+      else if (res.status === 429) {
+        hit429 = true;
+        eq(Boolean(res.headers.get("Retry-After")), true, "429 应返回 Retry-After");
+      }
+    }
+    eq(hit429, true, "超过每分钟 60 次后应触发 429 限流");
+
+    pass++;
+    console.log(`通过  ${testName}`);
+  } catch (e) {
+    fail++;
+    console.log(`失败  ${testName}\n      ${e.message}`);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+})();
 
 console.log(`\n结果: ${pass} 通过 / ${fail} 失败`);
 if (fail > 0) process.exit(1);

@@ -441,7 +441,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, nextTick, onUnmounted } from "vue";
+import { ref, computed, watch, onUnmounted } from "vue";
 import { onBackPress, onShow } from "@dcloudio/uni-app";
 // #ifdef H5
 import { defineAsyncComponent } from "vue";
@@ -587,7 +587,9 @@ try {
     uni.onKeyboardHeightChange(handleKeyboardHeightChange);
     kbListenerBound = true;
   }
-} catch {}
+} catch {
+  /* 部分 H5/小程序运行端不支持键盘高度监听 */
+}
 
 // iOS Safari / PWA 键盘实时贴底跟踪（visualViewport 解决 fixed 被原生键盘盖住与顶栏飞出）
 let vvSyncHandler = null;
@@ -600,7 +602,9 @@ function applyPwaUpdate() {
       return;
     }
     if (typeof location !== "undefined") location.reload();
-  } catch {}
+  } catch {
+    /* 刷新触发失败时等待下次冷启生效 */
+  }
 }
 
 if (typeof plus === "undefined" && typeof window !== "undefined") {
@@ -617,7 +621,11 @@ if (typeof plus === "undefined" && typeof window !== "undefined") {
       webKbBottom.value = nextKb;
       // 防止 iOS 弹出键盘时把整页顶栏顶出屏幕
       if (nextKb > 40 && (window.scrollY > 0 || vv.offsetTop > 0)) {
-        try { window.scrollTo(0, 0); } catch {}
+        try {
+          window.scrollTo(0, 0);
+        } catch {
+          /* 部分嵌入式 WebView 不支持 scrollTo */
+        }
         webKbBottom.value = Math.max(0, Math.round(window.innerHeight - vv.height));
       }
       if (nextKb === 0 && prev > 40 && aiExpanded.value && !inputFocused.value && !phrase.value.trim() && !busy.value) {
@@ -661,12 +669,20 @@ function startSplash(holdMs = SPLASH_TIMING.holdMs) {
 // #ifndef APP-PLUS
 // 仅 H5 / iOS PWA 支持入场动画（默认开启，可在关于页关闭）；Android App 由原生静态品牌启动屏直入课表
 if (settings.value.showSplash === false) {
-  try { window.__clessDismissBootSplash && window.__clessDismissBootSplash(true); } catch {}
+  try {
+    window.__clessDismissBootSplash && window.__clessDismissBootSplash(true);
+  } catch {
+    /* 首屏引导函数未挂载时跳过 */
+  }
 } else if (htmlBootActive) {
   const elapsed = Date.now() - (Number(window.__clessBootAt) || Date.now());
   const remain = Math.max(0, SPLASH_TIMING.holdMs - elapsed);
   splashHoldTimer = setTimeout(() => {
-    try { window.__clessDismissBootSplash && window.__clessDismissBootSplash(); } catch {}
+    try {
+      window.__clessDismissBootSplash && window.__clessDismissBootSplash();
+    } catch {
+      /* 首屏引导函数未挂载时跳过 */
+    }
     splashHoldTimer = null;
   }, remain);
 } else {
@@ -689,7 +705,11 @@ onUnmounted(() => {
   clearSplashTimers();
   if (gridMountTimer) clearTimeout(gridMountTimer);
   if (kbListenerBound && typeof uni.offKeyboardHeightChange === "function") {
-    try { uni.offKeyboardHeightChange(handleKeyboardHeightChange); } catch {}
+    try {
+      uni.offKeyboardHeightChange(handleKeyboardHeightChange);
+    } catch {
+      /* 卸载时注销键盘监听失败可忽略 */
+    }
   }
   if (vvSyncHandler && typeof window !== "undefined" && window.visualViewport) {
     window.visualViewport.removeEventListener("resize", vvSyncHandler);
@@ -728,7 +748,6 @@ function safeResolveForWeek(w) {
 
 const todayDotDate = computed(() => todayStr.value.replace(/-/g, "."));
 const weekRangeText = computed(() => weekDateRange(settings.value, viewWeek.value));
-const weekState = computed(() => safeResolveForWeek(viewWeek.value));
 
 const visibleWeekdays = computed(() => {
   const days = [1, 2, 3, 4, 5];
@@ -953,7 +972,11 @@ function openAiDock() {
   }
   // 仅 Android App 端（adjustResize）需要锁高防网格跳动；iOS / 网页端走 visualViewport 抬升底栏
   if (typeof plus !== "undefined" && !pageLockH.value) {
-    try { pageLockH.value = uni.getSystemInfoSync().windowHeight || 0; } catch {}
+    try {
+      pageLockH.value = uni.getSystemInfoSync().windowHeight || 0;
+    } catch {
+      /* 获取窗口高度失败时不锁定页面高度 */
+    }
   }
   // 胶囊舒展、轻暗罩与唤起输入法同拍启动，消掉原先 85ms 分段割裂感
   aiExpanded.value = true;
@@ -972,7 +995,11 @@ function collapseAiDock(forceCollapse = true) {
   aiAutoFocus.value = false;
   aiScrimOpen.value = false;
   aiContentVisible.value = false;
-  try { uni.hideKeyboard?.(); } catch {}
+  try {
+    uni.hideKeyboard?.();
+  } catch {
+    /* 当前平台不支持主动收起键盘时忽略 */
+  }
   if (forceCollapse || (!phrase.value.trim() && !busy.value)) {
     if (kbHeight.value > 0) {
       // 等待真实键盘落底回调立刻触发收拢，同时设 220ms 兜底防极少数输入法不发高度事件

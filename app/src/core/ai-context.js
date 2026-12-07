@@ -129,7 +129,9 @@ export function extractJsonObject(rawText) {
     try {
       const parsed = JSON.parse(cand);
       if (isPlainObj(parsed)) return parsed;
-    } catch {}
+    } catch {
+      /* 候选文本不是完整 JSON，继续尝试大括号配对扫描 */
+    }
   }
 
   for (let start = s.indexOf("{"); start >= 0; start = s.indexOf("{", start + 1)) {

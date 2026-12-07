@@ -16,11 +16,15 @@ function jnum(v, def = -1) {
   try {
     const n = Number(plus.android.invoke(v, "longValue"));
     if (!Number.isNaN(n)) return n;
-  } catch {}
+  } catch {
+    /* 非 Long 包装对象，继续尝试 intValue */
+  }
   try {
     const n = Number(plus.android.invoke(v, "intValue"));
     if (!Number.isNaN(n)) return n;
-  } catch {}
+  } catch {
+    /* 非 Integer 包装对象，回退字符串解析 */
+  }
   const n = Number(String(v));
   return Number.isNaN(n) ? def : n;
 }
@@ -68,7 +72,7 @@ function copyToSandbox(main, uri, callback, onError) {
         }
         cursor.close();
       }
-    } catch (e) { /* 元数据查询失败不阻断，靠复制后校验兜底 */ }
+    } catch { /* 元数据查询失败不阻断，靠复制后校验兜底 */ }
 
     if (providerSize === 0) {
       onError && onError("这是未下载的占位文件（微信/云盘文件需先点开下载完成），请下载后再选择");
@@ -87,7 +91,9 @@ function copyToSandbox(main, uri, callback, onError) {
     let docDirPath = "";
     try {
       docDirPath = String(plus.io.convertLocalFileSystemURL("_doc/") || "").replace(/^file:\/\//i, "");
-    } catch {}
+    } catch {
+      /* _doc/ 转换失败时回退至 getExternalFilesDir */
+    }
     let dst;
     let dstUrl;
     if (docDirPath) {
@@ -105,6 +111,7 @@ function copyToSandbox(main, uri, callback, onError) {
     const FileUtils = plus.android.importClass("android.os.FileUtils");
     const FOS = plus.android.importClass("java.io.FileOutputStream");
     let copied = 0;
+    let lastCopyErr = null;
 
     // Tier 1: FileUtils.copy(FileDescriptor, FileDescriptor)（Android 10+，精确 final 类匹配，原生速拷）
     try {
@@ -122,11 +129,13 @@ function copyToSandbox(main, uri, callback, onError) {
           const len = jnum(plus.android.invoke(dst, "length"), -1);
           if (len > 0) copied = len;
         } finally {
-          if (fos) try { plus.android.invoke(fos, "close"); } catch {}
-          try { plus.android.invoke(pfd, "close"); } catch {}
+          if (fos) try { plus.android.invoke(fos, "close"); } catch { /* 流关闭兜底忽略 */ }
+          try { plus.android.invoke(pfd, "close"); } catch { /* FD 关闭兜底忽略 */ }
         }
       }
-    } catch {}
+    } catch (err) {
+      lastCopyErr = err;
+    }
 
     // Tier 2: FileUtils.copy(InputStream, OutputStream)（Android 10+，兼容不支持 FD 的虚拟 Provider）
     if (!(copied > 0)) {
@@ -143,11 +152,13 @@ function copyToSandbox(main, uri, callback, onError) {
             const len = jnum(plus.android.invoke(dst, "length"), -1);
             if (len > 0) copied = len;
           } finally {
-            if (fos) try { plus.android.invoke(fos, "close"); } catch {}
-            try { plus.android.invoke(stream, "close"); } catch {}
+            if (fos) try { plus.android.invoke(fos, "close"); } catch { /* 流关闭兜底忽略 */ }
+            try { plus.android.invoke(stream, "close"); } catch { /* 输入流关闭兜底忽略 */ }
           }
         }
-      } catch {}
+      } catch (err) {
+        lastCopyErr = err;
+      }
     }
 
     // Tier 3: 纯 SAF 授权流上的 BufferedInputStream 无参 read() 逐字节兜底（绝不碰 realPath）
@@ -176,16 +187,24 @@ function copyToSandbox(main, uri, callback, onError) {
             const len = jnum(plus.android.invoke(dst, "length"), -1);
             if (len > 0) copied = len;
           } finally {
-            if (bos) try { plus.android.invoke(bos, "close"); } catch {}
-            if (bis) try { plus.android.invoke(bis, "close"); } catch {}
-            try { plus.android.invoke(rawIn, "close"); } catch {}
+            if (bos) try { plus.android.invoke(bos, "close"); } catch { /* 流关闭兜底忽略 */ }
+            if (bis) try { plus.android.invoke(bis, "close"); } catch { /* 流关闭兜底忽略 */ }
+            try { plus.android.invoke(rawIn, "close"); } catch { /* 输入流关闭兜底忽略 */ }
           }
         }
-      } catch {}
+      } catch (err) {
+        lastCopyErr = err;
+      }
     }
 
     if (!(copied > 0)) {
-      onError && onError("未能读取所选文件内容（0 字节）——若是微信/云盘文件请先点开下载完成，再回来选择");
+      const errDetail = String(lastCopyErr?.message || lastCopyErr || "");
+      if (errDetail.includes("5MB")) {
+        onError && onError(errDetail);
+      } else {
+        if (lastCopyErr) console.warn("[native-picker] copy tiers failed:", errDetail.slice(0, 120));
+        onError && onError("未能读取所选文件内容（0 字节）——若是微信/云盘文件请先点开下载完成，再回来选择");
+      }
       return;
     }
     if (providerSize > 0 && copied !== providerSize) {

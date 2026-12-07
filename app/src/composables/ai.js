@@ -120,7 +120,19 @@ export async function requestJsonChat(cfg, body, timeout = 60000) {
     data = await requestChat(cfg, body, timeout);
   }
   if (typeof data === "string") {
-    try { data = JSON.parse(data); } catch {}
+    const raw = data.trim();
+    if (!raw) {
+      const err = new Error("AI 接口返回空响应");
+      err.code = "EMPTY_AI_RESPONSE";
+      throw err;
+    }
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      const err = new Error(`AI 接口返回非 JSON 内容：${raw.slice(0, 120)}`);
+      err.code = "INVALID_AI_RESPONSE";
+      throw err;
+    }
   }
   if (data && data.error) {
     const detail = typeof data.error === "string" ? data.error : (data.error.message || JSON.stringify(data.error));
