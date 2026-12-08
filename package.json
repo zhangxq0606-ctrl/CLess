@@ -1,6 +1,6 @@
 {
   "name": "cless",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "课表本该如此 Less —— 零广告、AI 驱动的轻盈大学课表",
   "private": true,
   "directories": {

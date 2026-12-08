@@ -30,7 +30,7 @@ export const STORAGE_KEYS = Object.freeze({
   ADJUSTMENTS: "kb_adjustments",
 });
 
-export const APP_VERSION = "v0.1.3";
+export const APP_VERSION = "v0.1.4";
 export { WEEK_NAMES } from "../core/schedule.js";
 
 function readStorage(key) {

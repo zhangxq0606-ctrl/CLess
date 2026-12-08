@@ -7,6 +7,15 @@ export const RELEASES_URL = "https://github.com/zhangxq0606-ctrl/CLess/releases"
 
 export const CHANGELOG_RELEASES = [
   {
+    version: "v0.1.4",
+    date: "2026-12-08",
+    items: [
+      { tag: "修复", text: "修复 Android App 端设置页「主题皮肤」「AI 接口与密钥」「课程与调课」「关于 CLess」样式隔离导致页面留白与排版错乱的问题" },
+      { tag: "修复", text: "修复首页 AI 胶囊在键盘弹出时底部安全区收紧间距状态未透出的问题" },
+      { tag: "加固", text: "增强 CSS 全局防撞与跨组件样式引用门禁检查，拦截组件私有样式跨文件漏用" },
+    ],
+  },
+  {
     version: "v0.1.3",
     date: "2026-12-07",
     items: [
