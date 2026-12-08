@@ -770,6 +770,128 @@ page {
   color: var(--kb-text-main);
 }
 .sub-scroll { flex: 1; height: 0; min-height: 0; }
+.sub-body { padding: 18rpx 34rpx 96rpx; display: flex; flex-direction: column; }
+
+/* 设置页与子面板共享列表行、开关与底部抽屉原语（uni-app App 端非 App.vue 样式自动加 data-v 隔离） */
+.sv-sec-lbl {
+  font-size: 25rpx;
+  font-weight: 600;
+  letter-spacing: 1.5rpx;
+  color: var(--kb-text-sub);
+  padding: 30rpx 0 12rpx;
+}
+.sv-sec-lbl.first { padding-top: 10rpx; }
+.sv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18rpx;
+  padding: 26rpx 0;
+  border-bottom: 1rpx solid var(--kb-border);
+}
+.sv-row.nb { border-bottom: none; }
+.sv-tap-row:active { opacity: 0.68; }
+.row-col { display: flex; flex-direction: column; gap: 6rpx; flex: 1; }
+.row-title { font-size: 28rpx; color: var(--kb-text-main); font-weight: 500; flex: 1; }
+.row-col .row-title { flex: none; }
+.row-sub { font-size: 22rpx; color: var(--kb-text-muted); }
+.row-val { font-size: 25rpx; color: var(--kb-text-muted); flex-shrink: 0; }
+.row-val.muted { opacity: 0.75; }
+.row-val.acc { color: var(--kb-accent); font-weight: 600; }
+.row-val-act { font-size: 25rpx; color: var(--kb-accent); font-weight: 500; flex-shrink: 0; }
+.row-chev { font-size: 28rpx; color: var(--kb-text-muted); opacity: 0.7; flex-shrink: 0; }
+.kb-switch {
+  width: 76rpx;
+  height: 42rpx;
+  border-radius: 99rpx;
+  background: var(--kb-bg-subtle);
+  padding: 5rpx;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  transition: background-color 0.18s ease;
+}
+.kb-switch.on { background: var(--kb-accent); }
+.kb-knob {
+  width: 32rpx;
+  height: 32rpx;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.18s ease;
+}
+.kb-switch.on .kb-knob { transform: translateX(34rpx); background: var(--kb-accent-fg); }
+.ab-entry-right {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+.ab-dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background: var(--kb-danger);
+}
+.sv-sheet-mask {
+  position: fixed;
+  left: 0; right: 0; top: 0; bottom: 0;
+  background: rgba(10, 15, 26, 0.44);
+  z-index: 120;
+  display: flex;
+  align-items: flex-end;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.sv-sheet-mask.open { opacity: 1; }
+.sv-sheet {
+  width: 100%;
+  background: var(--kb-bg-modal, var(--kb-bg-surface));
+  border-top: 1rpx solid var(--kb-top-edge, transparent);
+  border-radius: 34rpx 34rpx 0 0;
+  padding: 28rpx 32rpx calc(36rpx + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  transform: translateY(100%);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.sv-sheet-mask.open .sv-sheet { transform: translateY(0); }
+.sv-ps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12rpx;
+}
+.sv-ps-spacer { width: 48rpx; }
+.sv-ps-title { font-size: 30rpx; font-weight: 600; color: var(--kb-text-main); }
+.sv-ps-close {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  background: var(--kb-bg-subtle);
+  color: var(--kb-text-sub);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30rpx;
+}
+.sv-ps-sub {
+  text-align: center;
+  font-size: 23rpx;
+  color: var(--kb-accent);
+  font-weight: 500;
+  margin-bottom: 10rpx;
+}
+.sv-ps-save {
+  width: 100%;
+  height: 82rpx;
+  line-height: 82rpx;
+  border-radius: 99rpx;
+  background: var(--kb-accent);
+  color: var(--kb-accent-fg);
+  font-size: 29rpx;
+  font-weight: 600;
+  margin: 0;
+}
 
 view,
 text,

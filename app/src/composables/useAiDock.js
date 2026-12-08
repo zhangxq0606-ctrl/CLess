@@ -204,6 +204,8 @@ export function useAiDock({ hasPendingInput }) {
     aiContentVisible,
     aiAutoFocus,
     inputFocused,
+    kbHeight,
+    webKbBottom,
     bottomDockStyle,
     pageLockStyle,
     openAiDock,

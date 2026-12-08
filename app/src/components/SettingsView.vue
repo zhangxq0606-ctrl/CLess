@@ -905,33 +905,12 @@ defineExpose({
 }
 .sub-ver { font-size: 21rpx; color: var(--kb-text-muted); opacity: 0.72; }
 
-.sub-body { padding: 18rpx 34rpx 96rpx; display: flex; flex-direction: column; }
-
-.sv-sec-lbl {
-  font-size: 25rpx;
-  font-weight: 600;
-  letter-spacing: 1.5rpx;
-  color: var(--kb-text-sub);
-  padding: 30rpx 0 12rpx;
-}
-.sv-sec-lbl.first { padding-top: 10rpx; }
 .sec-sub-lbl {
   font-size: 21rpx;
   font-weight: 600;
   color: var(--kb-text-muted);
   padding: 20rpx 0 4rpx;
 }
-
-.sv-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18rpx;
-  padding: 26rpx 0;
-  border-bottom: 1rpx solid var(--kb-border);
-}
-.sv-row.nb { border-bottom: none; }
-.sv-tap-row:active { opacity: 0.68; }
 
 .sv-ico-box {
   width: 34rpx;
@@ -1035,11 +1014,7 @@ defineExpose({
   background: currentColor;
 }
 
-.row-col { display: flex; flex-direction: column; gap: 6rpx; flex: 1; }
-.row-title { font-size: 28rpx; color: var(--kb-text-main); font-weight: 500; flex: 1; }
-.row-col .row-title { flex: none; }
 .row-sub-line { display: flex; align-items: center; gap: 10rpx; }
-.row-sub { font-size: 22rpx; color: var(--kb-text-muted); }
 .dur-chip {
   font-size: 22rpx;
   font-weight: 600;
@@ -1048,32 +1023,7 @@ defineExpose({
   padding: 4rpx 14rpx;
   border-radius: 10rpx;
 }
-.row-val { font-size: 25rpx; color: var(--kb-text-muted); flex-shrink: 0; }
-.row-val.muted { opacity: 0.75; }
-.row-val-act { font-size: 25rpx; color: var(--kb-accent); font-weight: 500; flex-shrink: 0; }
-.row-chev { font-size: 28rpx; color: var(--kb-text-muted); opacity: 0.7; flex-shrink: 0; }
 .danger-txt { color: var(--kb-danger); }
-
-.kb-switch {
-  width: 76rpx;
-  height: 42rpx;
-  border-radius: 99rpx;
-  background: var(--kb-bg-subtle);
-  padding: 5rpx;
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  transition: background-color 0.18s ease;
-}
-.kb-switch.on { background: var(--kb-accent); }
-.kb-knob {
-  width: 32rpx;
-  height: 32rpx;
-  border-radius: 50%;
-  background: #ffffff;
-  transition: transform 0.18s ease;
-}
-.kb-switch.on .kb-knob { transform: translateX(34rpx); background: var(--kb-accent-fg); }
 
 .hint-warn {
   display: block;
@@ -1126,56 +1076,6 @@ defineExpose({
 .time-sep { color: var(--kb-text-muted); font-size: 22rpx; }
 
 /* 底部自绘滚轮弹窗 */
-.sv-sheet-mask {
-  position: fixed;
-  left: 0; right: 0; top: 0; bottom: 0;
-  background: rgba(10, 15, 26, 0.44);
-  z-index: 120;
-  display: flex;
-  align-items: flex-end;
-  opacity: 0;
-  transition: opacity 0.2s ease;
-}
-.sv-sheet-mask.open { opacity: 1; }
-.sv-sheet {
-  width: 100%;
-  background: var(--kb-bg-modal, var(--kb-bg-surface));
-  border-top: 1rpx solid var(--kb-top-edge, transparent);
-  border-radius: 34rpx 34rpx 0 0;
-  padding: 28rpx 32rpx calc(36rpx + env(safe-area-inset-bottom, 0px));
-  display: flex;
-  flex-direction: column;
-  transform: translateY(100%);
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-.sv-sheet-mask.open .sv-sheet { transform: translateY(0); }
-.sv-ps-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12rpx;
-}
-.sv-ps-spacer { width: 48rpx; }
-.sv-ps-title { font-size: 30rpx; font-weight: 600; color: var(--kb-text-main); }
-.sv-ps-close {
-  width: 48rpx;
-  height: 48rpx;
-  border-radius: 50%;
-  background: var(--kb-bg-subtle);
-  color: var(--kb-text-sub);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 30rpx;
-}
-.sv-ps-sub {
-  text-align: center;
-  font-size: 23rpx;
-  color: var(--kb-accent);
-  font-weight: 500;
-  margin-bottom: 10rpx;
-}
 .sv-wheel { width: 100%; height: 420rpx; margin: 6rpx 0 24rpx; }
 .sv-w-item {
   line-height: 44px;
@@ -1183,17 +1083,6 @@ defineExpose({
   font-size: 30rpx;
   color: var(--kb-text-main);
   font-variant-numeric: tabular-nums;
-}
-.sv-ps-save {
-  width: 100%;
-  height: 82rpx;
-  line-height: 82rpx;
-  border-radius: 99rpx;
-  background: var(--kb-accent);
-  color: var(--kb-accent-fg);
-  font-size: 29rpx;
-  font-weight: 600;
-  margin: 0;
 }
 .val-step-box {
   display: flex;
@@ -1255,24 +1144,9 @@ defineExpose({
   letter-spacing: 1.5rpx;
 }
 
-/* 关于入口共享徽标与红点 */
+/* 关于入口共享徽标 */
 .cless-mark-xs {
   width: 34rpx;
   height: 34rpx;
-}
-.ab-entry-right {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-}
-.ab-dot {
-  width: 14rpx;
-  height: 14rpx;
-  border-radius: 50%;
-  background: var(--kb-danger);
-}
-.row-val.acc {
-  color: var(--kb-accent);
-  font-weight: 600;
 }
 </style>

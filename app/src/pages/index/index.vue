@@ -530,6 +530,8 @@ const {
   aiContentVisible,
   aiAutoFocus,
   inputFocused,
+  kbHeight,
+  webKbBottom,
   bottomDockStyle,
   pageLockStyle,
   openAiDock,
