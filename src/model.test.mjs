@@ -51,9 +51,11 @@ import {
   normalizeVer,
   compareSemver,
   formatBytesLabel,
+  formatReleaseNotes,
   parseReleaseResponse,
   extractExpectedSha256,
   buildSumsUrl,
+  readChunkedFileBytes,
   sha256Hex,
 } from "./model.mjs";
 
@@ -1463,6 +1465,13 @@ check("版本更新元数据层：语义版本比对、体积格式化与发布�
 
   const empty = parseReleaseResponse({}, "v0.1.2");
   eq(empty.hasRelease, false, "空版本字段应返回 hasRelease=false");
+
+  const cleaned = formatReleaseNotes("### 更新内容\n- **修复**：`apk-verify` 问题\n- 打开 [官网](https://cless.captainxq.me/) 或 [https://cless.captainxq.me/app/](https://cless.captainxq.me/app/)");
+  eq(
+    cleaned,
+    "更新内容\n- 修复：apk-verify 问题\n- 打开 官网 (https://cless.captainxq.me/) 或 https://cless.captainxq.me/app/",
+    "更新日志正文自动剥离 Markdown 原始符号"
+  );
 });
 
 check("APK 完整性校验纯逻辑：SUMS 解析、清单地址推导与 SHA-256 摘要", () => {
@@ -1497,6 +1506,54 @@ check("APK 完整性校验纯逻辑：SUMS 解析、清单地址推导与 SHA-25
     eq(sha256Hex(c), expected, `SHA-256 交叉验证用例 #${i}`);
   }
 });
+
+// 异步验证分片读取兼容 HTML5+ 闭区间切片（[start, end] 多出 1 字节）与异常拒绝不挂起
+await (async () => {
+  const testName = "APK 分片读取：兼容闭区间切片与异常拒绝";
+  try {
+    const raw = new Uint8Array(100);
+    for (let i = 0; i < raw.length; i++) raw[i] = (i * 7 + 3) & 0xff;
+    const expectedHash = createHash("sha256").update(raw).digest("hex");
+
+    const makeMockReader = () => ({
+      onloadend: null,
+      onerror: null,
+      readAsDataURL(sliceBytes) {
+        const b64 = Buffer.from(sliceBytes).toString("base64");
+        setTimeout(() => this.onloadend?.({ target: { result: `data:application/octet-stream;base64,${b64}` } }), 0);
+      },
+    });
+
+    // 1. HTML5+ 闭区间 [start, end]：end 含在内，返回多 1 字节
+    const inclusiveFile = {
+      size: raw.length,
+      slice(start, end) { return raw.subarray(start, Math.min(end + 1, raw.length)); },
+    };
+    const gotInc = await readChunkedFileBytes(inclusiveFile, makeMockReader, 17);
+    eq(sha256Hex(gotInc), expectedHash, "闭区间分片读取后字节与 SHA-256 必须完全一致");
+
+    // 2. 标准半开区间 [start, end)
+    const halfOpenFile = {
+      size: raw.length,
+      slice(start, end) { return raw.subarray(start, Math.min(end, raw.length)); },
+    };
+    const gotHalf = await readChunkedFileBytes(halfOpenFile, makeMockReader, 17);
+    eq(sha256Hex(gotHalf), expectedHash, "半开区间分片读取后字节与 SHA-256 必须完全一致");
+
+    // 3. slice 抛异常时必须 reject，不能挂死 Promise
+    let errCaught = "";
+    try {
+      await readChunkedFileBytes({ size: 10, slice() { throw new Error("slice boom"); } }, makeMockReader, 4);
+    } catch (e) { errCaught = e.message; }
+    eq(errCaught.includes("slice boom"), true, "slice 异常必须明确 reject");
+
+    pass++;
+    console.log(`通过  ${testName}`);
+  } catch (e) {
+    fail++;
+    console.log(`失败  ${testName}\n      ${e.message}`);
+  }
+})();
 
 // 测试内动态取 node:crypto（不污染源码 import 面）
 import { createHash } from "node:crypto";

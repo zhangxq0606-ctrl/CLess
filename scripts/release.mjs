@@ -147,14 +147,14 @@ function cmdVerifyLive(rawVer, { checkApk = true } = {}) {
   console.log("DONE  线上巡检全部通过。");
 }
 
-function cmdPack() {
+async function cmdPack() {
   const ver = readPkgVersion();
   console.log(`[1/2] 确认本地调试 Key 已安全封存并启动 HBuilderX 云打包（v${ver}）...`);
   ensureNativeAssets(ROOT);
   stashLocalKey(ROOT);
   let apkPath;
   try {
-    apkPath = runCloudPack(ROOT);
+    apkPath = await runCloudPack(ROOT);
   } catch (e) {
     restoreLocalKey(ROOT);
     throw e;
@@ -164,7 +164,7 @@ function cmdPack() {
 }
 
 if (cmd === "prep") cmdPrep(arg);
-else if (cmd === "pack") cmdPack();
+else if (cmd === "pack") await cmdPack();
 else if (cmd === "stage-apk") cmdStageApk(arg);
 else if (cmd === "restore-key") console.log("本地 Key 状态：", restoreLocalKey(ROOT));
 else if (cmd === "deploy-web") cmdDeployWeb();

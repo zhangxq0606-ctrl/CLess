@@ -1,8 +1,8 @@
 // 发版机械校验与安全工具（供 scripts/release.mjs 调用，零外部依赖）
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { execFileSync, execSync } from "node:child_process";
+import { execFileSync, execSync, spawn } from "node:child_process";
 
 export function readLocalEnv(root) {
   const envPath = join(root, ".env.local");
@@ -33,7 +33,7 @@ export function findNewestApk(apkDir, afterMs = 0) {
   return list[0]?.full || null;
 }
 
-export function runCloudPack(root) {
+export async function runCloudPack(root) {
   const env = readLocalEnv(root);
   const cliPath = process.env.HBUILDERX_CLI || env.HBUILDERX_CLI || "";
   const certfile = process.env.CLESS_CERT_FILE || env.CLESS_CERT_FILE || "";
@@ -107,6 +107,8 @@ export function runCloudPack(root) {
   };
 
   writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), "utf8");
+  const packLogPath = join(tmpDir, "pack.log");
+  writeFileSync(packLogPath, "", "utf8");
   let packOut = "";
   try {
     try {
@@ -114,8 +116,31 @@ export function runCloudPack(root) {
     } catch {
       /* HBuilderX 已打开该项目或无需预打开时继续打包 */
     }
-    packOut = execFileSync(cliPath, ["pack", "--config", cfgPath], { cwd: root, encoding: "utf8" });
-    process.stdout.write(packOut);
+    packOut = await new Promise((resolve, reject) => {
+      const chunks = [];
+      const child = spawn(cliPath, ["pack", "--config", cfgPath], { cwd: root });
+      const forward = (stream, chunk) => {
+        const text = chunk.toString("utf8");
+        chunks.push(text);
+        stream.write(text);
+        try {
+          appendFileSync(packLogPath, text, "utf8");
+        } catch {
+          /* 日志落盘失败不阻断云打包 */
+        }
+      };
+      child.stdout.on("data", (d) => forward(process.stdout, d));
+      child.stderr.on("data", (d) => forward(process.stderr, d));
+      child.on("error", reject);
+      child.on("close", (code) => {
+        const joined = chunks.join("");
+        if (code !== 0) {
+          reject(new Error(`HBuilderX 云打包失败（退出码 ${code}），请查看 ${packLogPath}`));
+          return;
+        }
+        resolve(joined);
+      });
+    });
   } finally {
     try {
       rmSync(cfgPath, { force: true });

@@ -26,37 +26,87 @@ export function buildSumsUrl(apkUrl) {
 }
 
 // 计算 App 沙盒内已下载 APK 的 SHA-256（Android 端走 plus.io 分块读取，base64 分片喂给纯 JS 摘要）
-export async function computeApkSha256Hex(filePath) {
-  const bytes = await readSandboxFileBytes(filePath);
+export async function computeApkSha256Hex(filePath, deps = {}) {
+  const bytes = await readSandboxFileBytes(filePath, deps);
   return sha256Hex(bytes);
+}
+
+// 兼容 HTML5+ 闭区间 [start, end] 与标准半开区间 [start, end) 的分片读取（供原生环境与 Node 单测共用）
+export function readChunkedFileBytes(file, createReader, chunkSize = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const fail = (err, prefix = "读取安装包失败") => {
+      if (err instanceof Error) { reject(err); return; }
+      reject(new Error(`${prefix}：${String(err?.message || err || "未知错误").slice(0, 120)}`));
+    };
+    try {
+      const total = Number(file?.size) || 0;
+      if (total <= 0) {
+        reject(new Error("安装包文件为空，无法校验"));
+        return;
+      }
+      const chunks = [];
+      let offset = 0;
+      const readNext = () => {
+        try {
+          // 每次分片新建 FileReader，避免部分 Android 5+ 运行时复用同一实例时丢回调
+          const reader = createReader();
+          reader.onloadend = (evt) => {
+            try {
+              const res = evt?.target?.result;
+              const idx = String(res || "").indexOf("base64,");
+              if (idx < 0) {
+                reject(new Error("读取安装包失败：结果异常"));
+                return;
+              }
+              const bytes = b64ToBytes(String(res).slice(idx + 7));
+              if (bytes.length === 0) {
+                reject(new Error("读取安装包失败：分片为空"));
+                return;
+              }
+              const remaining = total - offset;
+              const piece = bytes.length > remaining ? bytes.subarray(0, remaining) : bytes;
+              chunks.push(piece);
+              // 按实际读取字节推进 offset，兼容 HTML5+ slice 闭区间多返回 1 字节的行为
+              offset += piece.length;
+              if (offset < total) readNext();
+              else resolve(mergeBytes(chunks, total));
+            } catch (err) {
+              fail(err);
+            }
+          };
+          reader.onerror = (e) => fail(e);
+          const slice = file.slice(offset, Math.min(offset + chunkSize, total));
+          reader.readAsDataURL(slice);
+        } catch (err) {
+          fail(err);
+        }
+      };
+      readNext();
+    } catch (err) {
+      fail(err);
+    }
+  });
 }
 
 // ---------- 以下为内部实现 ----------
 
-async function readSandboxFileBytes(filePath) {
+async function readSandboxFileBytes(filePath, deps = {}) {
+  const resolveUrl = deps.resolveLocalFileSystemURL || ((p, ok, err) => plus.io.resolveLocalFileSystemURL(p, ok, err));
+  const createReader = deps.createReader || (() => new plus.io.FileReader());
   return new Promise((resolve, reject) => {
-    plus.io.resolveLocalFileSystemURL(filePath, (entry) => {
-      entry.file((file) => {
-        const reader = new plus.io.FileReader();
-        const chunks = [];
-        let offset = 0;
-        const CHUNK = 1024 * 1024;
-        const readNext = () => {
-          reader.onloadend = (evt) => {
-            const res = evt.target.result;
-            const idx = String(res).indexOf("base64,");
-            if (idx < 0) { reject(new Error("读取安装包失败：结果异常")); return; }
-            chunks.push(b64ToBytes(String(res).slice(idx + 7)));
-            offset += CHUNK;
-            if (offset < file.size) readNext();
-            else resolve(mergeBytes(chunks, file.size));
-          };
-          reader.onerror = (e) => reject(new Error("读取安装包失败：" + String(e?.message || e || "未知错误").slice(0, 120)));
-          reader.readAsDataURL(file.slice(offset, Math.min(offset + CHUNK, file.size)));
-        };
-        readNext();
-      }, (e) => reject(new Error("打开安装包失败：" + String(e?.message || e || "未知错误").slice(0, 120))));
-    }, (e) => reject(new Error("定位安装包失败：" + String(e?.message || e || "未知错误").slice(0, 120))));
+    try {
+      resolveUrl(filePath, (entry) => {
+        try {
+          entry.file((file) => {
+            readChunkedFileBytes(file, createReader).then(resolve, reject);
+          }, (e) => reject(new Error("打开安装包失败：" + String(e?.message || e || "未知错误").slice(0, 120))));
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error(String(err || "打开安装包失败")));
+        }
+      }, (e) => reject(new Error("定位安装包失败：" + String(e?.message || e || "未知错误").slice(0, 120))));
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error(String(err || "定位安装包失败")));
+    }
   });
 }
 
@@ -70,7 +120,16 @@ function b64ToBytes(b64) {
 function mergeBytes(chunks, total) {
   const out = new Uint8Array(total);
   let off = 0;
-  for (const c of chunks) { out.set(c, off); off += c.length; }
+  for (const c of chunks) {
+    if (off + c.length > total) {
+      throw new Error("安装包分片合并越界");
+    }
+    out.set(c, off);
+    off += c.length;
+  }
+  if (off !== total) {
+    throw new Error(`安装包读取不完整（${off}/${total}）`);
+  }
   return out;
 }
 

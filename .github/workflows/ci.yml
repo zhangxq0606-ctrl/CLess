@@ -38,6 +38,8 @@ jobs:
         run: npm run lint
       - name: Check global CSS class collisions
         run: npm run css:check
+      - name: Check Vue template bindings
+        run: npm run vue:check
       - name: Run core unit tests
         run: npm run test
       - name: Check version consistency

@@ -106,7 +106,7 @@
         <text class="ab-upd-text">{{ updateInfo.notes || (isAndroid ? "包含最新功能优化与问题修复，覆盖安装保留本地课表。" : "包含最新优化与问题修复，刷新网页版即可生效并保留本地课表。") }}</text>
       </scroll-view>
       <view v-if="isAndroid && downloadingApk" class="ab-upd-prog">
-        <text class="ab-upd-prog-txt">正在下载安装包… {{ downloadPct }}%</text>
+        <text class="ab-upd-prog-txt">{{ downloadPct >= 100 ? "正在校验安装包完整性…" : `正在下载安装包… ${downloadPct}%` }}</text>
       </view>
       <view class="ab-upd-actions">
         <button
@@ -115,7 +115,7 @@
           :disabled="downloadingApk"
           @click="startApkUpdate"
         >
-          {{ downloadingApk ? `下载中 ${downloadPct}%` : "立即下载安装" }}
+          {{ downloadingApk ? (downloadPct >= 100 ? "校验安装中…" : `下载中 ${downloadPct}%`) : "立即下载安装" }}
         </button>
         <button
           v-else
