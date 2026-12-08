@@ -7,6 +7,14 @@ export const RELEASES_URL = "https://github.com/zhangxq0606-ctrl/CLess/releases"
 
 export const CHANGELOG_RELEASES = [
   {
+    version: "v0.2.0",
+    date: "2026-12-08",
+    items: [
+      { tag: "修复", text: "修复 Android 应用内更新下载到 100% 后因分片切片边界越界卡住、无法拉起系统安装界面的问题" },
+      { tag: "优化", text: "应用内更新弹窗在校验阶段新增明确提示，并自动清洗更新说明里的 Markdown 原始符号" },
+    ],
+  },
+  {
     version: "v0.1.4",
     date: "2026-12-08",
     items: [
@@ -78,6 +86,19 @@ export function formatBytesLabel(bytes) {
   return `${Math.round(n / 1024)} KB`;
 }
 
+// 清洗 GitHub Release 正文中的常见 Markdown 语法，适配 App 纯文本弹窗展示
+export function formatReleaseNotes(raw) {
+  return String(raw || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, (_, label, url) => (label.trim() === url.trim() ? url : `${label} (${url})`))
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function parseReleaseResponse(data, currentVersion) {
   const cur = normalizeVer(currentVersion);
   if (!data || typeof data !== "object" || !data.version) {
@@ -98,7 +119,7 @@ export function parseReleaseResponse(data, currentVersion) {
     tag: data.tag || `v${latest}`,
     title: data.title || `CLess v${latest}`,
     publishedAt: data.publishedAt ? String(data.publishedAt).slice(0, 10) : "",
-    notes: String(data.notes || "").trim(),
+    notes: formatReleaseNotes(data.notes),
     apkUrl: data.apkUrl || "",
     githubUrl: data.githubUrl || "",
     releasesUrl: data.releasesUrl || RELEASES_URL,

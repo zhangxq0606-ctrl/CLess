@@ -1,6 +1,6 @@
 {
   "name": "cless",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "课表本该如此 Less —— 零广告、AI 驱动的轻盈大学课表",
   "private": true,
   "directories": {
@@ -10,10 +10,11 @@
     "test": "node src/model.test.mjs",
     "lint": "eslint .",
     "css:check": "node scripts/check-css.mjs",
+    "vue:check": "node scripts/check-vue.mjs",
     "version:sync": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check",
     "docs:check": "node scripts/check-docs.mjs",
-    "check": "npm run lint && npm run css:check && npm run test && npm run version:check && npm run docs:check",
+    "check": "npm run lint && npm run css:check && npm run vue:check && npm run test && npm run version:check && npm run docs:check",
     "icons:generate": "node scripts/generate-icons.mjs",
     "splash:generate": "node scripts/generate-splash.mjs",
     "build:h5": "npm --prefix app run build:h5",
