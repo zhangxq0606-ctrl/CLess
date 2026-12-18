@@ -5,6 +5,7 @@ import {
 } from "./constants.js";
 import {
   clampInt,
+  getBigSectionRanges,
   makeWeeksClamped,
   bitAt,
   weeksArrayFromBitmap,
@@ -62,24 +63,59 @@ export function inferEntryKind(ins) {
   return "course";
 }
 
-export function scopeOfInstruction(kind, target, currentWeek, totalWeeks) {
-  const wk = String(target?.week || "");
+const FULL_TERM_RE = /(?:一?整个?学期|全学期|所有周次?|全部周次?)/;
+const THIS_WEEK_ONLY_PHRASE_RE = /(?:仅本周|就这周|只改这周|只调这周|仅这一周|只这周|今天|明天|后天|这周停一次|本周停一次|本周取消|这周取消)/;
+const FROM_THIS_WEEK_RE = /(?:从?这周(?:开始|起|及以后|以后)|从?本周(?:开始|起|及以后|以后))/;
+const PHRASE_WEEK_RANGE_RE = /第?\s*(?:\d{1,2}|[一二三四五六七八九十]+)\s*周?\s*(?:到|至|-|~|～|—|–)\s*第?\s*(?:\d{1,2}|[一二三四五六七八九十]+)\s*周(?:\s*[（(]?(?:单|双)周?[)）]?)?/;
+
+export function scopeOfInstruction(kind, target, currentWeek, totalWeeks, originalPhrase = "") {
+  const rawWk = String(target?.week || "").trim();
+  const phrase = String(originalPhrase || "").trim();
+  const explicitThisWeek = THIS_WEEK_ONLY_PHRASE_RE.test(phrase);
+
+  // 若模型漏填 target.week 但原话明确说了周次区间（如「第一周到第12周」），确定性兜底抽取
+  let wk = rawWk;
+  if (!wk && phrase && !explicitThisWeek) {
+    const mRange = phrase.match(PHRASE_WEEK_RANGE_RE);
+    if (mRange) wk = mRange[0];
+  }
+
+  const parsed = wk ? parseWeeksInput(wk, totalWeeks) : [];
+  const wantsFullTerm = !explicitThisWeek && (FULL_TERM_RE.test(wk) || (!wk && FULL_TERM_RE.test(phrase)));
+
   if (kind === "from_now_on") {
-    const parsed = parseWeeksInput(wk, totalWeeks);
+    // 若给出了明确起止多周范围（如 1-12 周）且未覆盖到学期末，按 specific_weeks 精确落库不越界
+    if (parsed.length > 1 && parsed[parsed.length - 1] < totalWeeks) {
+      return { kind: "specific_weeks", weeks: makeWeeksClamped(totalWeeks, parsed) };
+    }
+    if (wantsFullTerm) {
+      return { kind: "from_now_on", startWeek: 1, weeks: null };
+    }
     let startWeek;
     if (parsed.length > 0) startWeek = parsed[0];
-    else {
+    else if (FROM_THIS_WEEK_RE.test(wk) || FROM_THIS_WEEK_RE.test(phrase)) {
+      startWeek = currentWeek;
+    } else {
       const m = wk.match(/\d+/);
       startWeek = m ? Number(m[0]) : Math.min(currentWeek + 1, totalWeeks);
     }
     return { kind, startWeek: clampInt(startWeek, 1, totalWeeks, Math.min(currentWeek + 1, totalWeeks)), weeks: null };
   }
-  if (kind === "specific_weeks" || (kind !== "this_week_only" && wk)) {
-    const parsed = parseWeeksInput(wk, totalWeeks);
+
+  // 即使模型误标 this_week_only，只要存在多周区间、单双周、全学期或非当前周的显式周次，绝不静默降级为仅本周
+  const hasExplicitMultiOrOther = parsed.length > 1
+    || (parsed.length === 1 && parsed[0] !== currentWeek)
+    || /[单双]/.test(wk);
+  if (kind === "specific_weeks" || (kind !== "this_week_only" && wk) || (hasExplicitMultiOrOther && !explicitThisWeek)) {
     if (parsed.length > 0) return { kind: "specific_weeks", weeks: makeWeeksClamped(totalWeeks, parsed) };
     if (wk.includes("单")) return { kind: "specific_weeks", weeks: makeWeeksClamped(totalWeeks, rangeStep(1, totalWeeks, 2)) };
     if (wk.includes("双")) return { kind: "specific_weeks", weeks: makeWeeksClamped(totalWeeks, rangeStep(2, totalWeeks, 2)) };
   }
+
+  if (wantsFullTerm) {
+    return { kind: "from_now_on", startWeek: 1, weeks: null };
+  }
+
   return { kind: "this_week_only", weeks: null };
 }
 
@@ -172,7 +208,7 @@ export function buildEffectiveCandidates(bases, adjustments, settings, scope, an
 }
 
 // ---------- AI 候选匹配 ----------
-export function matchTargetCandidates(candidates, target) {
+export function matchTargetCandidates(candidates, target, bigSectionRanges = null, settings = null) {
   const said = normCourseName(target?.course);
   const list = Array.isArray(candidates) ? candidates : [];
   let cands = [];
@@ -200,10 +236,16 @@ export function matchTargetCandidates(candidates, target) {
     if (byDay.length > 0) cands = byDay;
   }
   if (target?.section) {
-    const s0 = parseSectionRange(target.section, false);
+    const s0 = parseSectionRange(target.section, false, bigSectionRanges);
     if (s0) {
       const bySec = cands.filter(b => b.startSection <= s0 && s0 <= b.endSection);
       if (bySec.length > 0) cands = bySec;
+    } else if (settings) {
+      const period = sectionsFromPeriod(target.section, settings);
+      if (period) {
+        const byPeriod = cands.filter(b => b.startSection <= period[1] && period[0] <= b.endSection);
+        if (byPeriod.length > 0) cands = byPeriod;
+      }
     }
   }
   return cands;
@@ -349,7 +391,7 @@ function resolveInstructionContext(ins, settings, currentWeek) {
     if (!parseWeekdayNumber(c.new_weekday)) c.new_weekday = dstDateInfo.weekday;
   }
 
-  let scope = scopeOfInstruction(c.new_week_scope, t, currentWeek, totalWeeks);
+  let scope = scopeOfInstruction(c.new_week_scope, t, currentWeek, totalWeeks, ins.originalPhrase);
   if (c.new_week_scope === "from_now_on" && srcDateInfo) {
     scope = { kind: "from_now_on", startWeek: Math.min(srcDateInfo.week, totalWeeks), weeks: null };
   } else if (ins.action === "add" && dstDateInfo && (!c.new_week_scope || c.new_week_scope === "this_week_only")) {
@@ -370,10 +412,11 @@ function buildAddAdjustment(ins, ctx, settings) {
   const entryKind = inferEntryKind(ins);
   const title = String(t.course || "").trim();
   if (!title || !newWeekday) return { error: entryKind === "event" ? "新增事项缺少名称或有效星期" : "新增课程缺少课程名或有效星期" };
+  const bigRanges = getBigSectionRanges(settings?.timeRule, settings?.sectionsCount);
   const sectionInput = c.new_section || t.section;
   const sec = sectionsFromTime(sectionInput, settings.sections);
-  const numStart = parseSectionRange(sectionInput, false);
-  const numEnd = parseSectionRange(sectionInput, true);
+  const numStart = parseSectionRange(sectionInput, false, bigRanges);
+  const numEnd = parseSectionRange(sectionInput, true, bigRanges);
   const period = !sec && numStart === null ? sectionsFromPeriod(sectionInput, settings) : null;
   const s1 = clampInt(
     sec ? sec[0] : (numStart ?? period?.[0] ?? 1),
@@ -413,9 +456,10 @@ function resolveTargetCandidatePool(ctx, bases, adjustments, settings, pickedTar
   const picked = pickedTargetId ? allCandidates.find(b => b.id === pickedTargetId) : null;
   if (picked) return { target: picked, activeCandidates, allCandidates };
 
-  const cands = matchTargetCandidates(activeCandidates, t);
+  const bigRanges = getBigSectionRanges(settings?.timeRule, settings?.sectionsCount);
+  const cands = matchTargetCandidates(activeCandidates, t, bigRanges, settings);
   if (cands.length === 0) {
-    const anyCands = matchTargetCandidates(allCandidates, t);
+    const anyCands = matchTargetCandidates(allCandidates, t, bigRanges, settings);
     if (anyCands.length === 0) return { error: `课表里没找到「${t.course || "该课程"}」` };
     return { error: `「${anyCands[0].course}」在目标周次内没有课` };
   }
@@ -430,8 +474,9 @@ function computeRescheduleSections(c, ins, target, settings) {
     : (parseRelativeSectionShift(c.new_section) ?? parseRelativeSectionShift(ins.originalPhrase));
   const hasNewSection = Boolean(String(c.new_section || "").trim());
 
+  const bigRanges = getBigSectionRanges(settings?.timeRule, settings?.sectionsCount);
   const span = Math.max(0, (target.endSection || 1) - (target.startSection || 1));
-  if (shift && !sectionsFromTime(c.new_section, settings.sections) && parseSectionRange(c.new_section, false) === null) {
+  if (shift && !sectionsFromTime(c.new_section, settings.sections) && parseSectionRange(c.new_section, false, bigRanges) === null) {
     const shiftedStart = (target.startSection || 1) + shift;
     const shiftedEnd = (target.endSection || target.startSection || 1) + shift;
     if (shiftedStart < 1 || shiftedEnd > settings.sectionsCount) {
@@ -441,12 +486,12 @@ function computeRescheduleSections(c, ins, target, settings) {
   }
 
   const sec = sectionsFromTime(c.new_section, settings.sections);
-  const numStart = parseSectionRange(c.new_section, false);
-  const numEnd = parseSectionRange(c.new_section, true);
+  const numStart = parseSectionRange(c.new_section, false, bigRanges);
+  const numEnd = parseSectionRange(c.new_section, true, bigRanges);
   const period = !sec && numStart === null ? sectionsFromPeriod(c.new_section, settings) : null;
   const singleInput = sec
     ? sec[0] === sec[1]
-    : (normalizeChineseSectionNums(c.new_section || "").match(/\d+/g)?.length === 1) || Boolean(period);
+    : (normalizeChineseSectionNums(c.new_section || "", bigRanges).match(/\d+/g)?.length === 1) || Boolean(period);
   const s1 = clampInt(sec ? sec[0] : (numStart ?? period?.[0] ?? target.startSection), 1, settings.sectionsCount, target.startSection || 1);
   const rawS2 = clampInt(sec ? sec[1] : (numEnd ?? period?.[1] ?? target.endSection), s1, settings.sectionsCount, target.endSection || s1);
   const s2 = singleInput && span > 0
@@ -517,8 +562,9 @@ function buildSwapAdjustment(target, ctx, activeCandidates, allCandidates, setti
   const { c, scope, anchorWeek, newWeekday } = ctx;
   let swapWith = pickedSwapId ? allCandidates.find(b => b.id === pickedSwapId) : null;
   if (!swapWith) {
+    const bigRanges = getBigSectionRanges(settings?.timeRule, settings?.sectionsCount);
     const sec = sectionsFromTime(c.new_section, settings.sections);
-    const s1 = sec ? sec[0] : parseSectionRange(c.new_section, false);
+    const s1 = sec ? sec[0] : parseSectionRange(c.new_section, false, bigRanges);
     const period = !sec && s1 === null ? sectionsFromPeriod(c.new_section, settings) : null;
     const wd = newWeekday;
     const filterSwap = (pool) => pool.filter(b =>
