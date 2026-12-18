@@ -110,7 +110,9 @@ function lookupSessionName(bases, adjustments, sid, fallback = "课程") {
 }
 
 function formatAdjustmentScope(adj) {
-  if (adj.scope?.kind === "from_now_on") return `第 ${adj.scope.startWeek} 周起到学期末`;
+  if (adj.scope?.kind === "from_now_on") {
+    return adj.scope.startWeek <= 1 ? "全学期（第 1 周起）" : `第 ${adj.scope.startWeek} 周起到学期末`;
+  }
   if (adj.scope?.kind === "specific_weeks") return formatWeeksText(adj.scope.weeks);
   return `仅第 ${adj.anchorWeek} 周`;
 }

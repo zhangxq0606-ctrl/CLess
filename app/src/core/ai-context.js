@@ -1,6 +1,13 @@
 // AI 上下文构建、系统提示词与容错 JSON 提取（零框架依赖，供 ai.js、编排层与 Node 单测共用）
-import { WEEK_NAMES } from "./constants.js";
-import { todayDateStr, formatWeeksText } from "./time.js";
+import { WEEK_NAMES, DEFAULT_SECTIONS_COUNT } from "./constants.js";
+import {
+  todayDateStr,
+  formatWeeksText,
+  getPeriodCounts,
+  getLongBreakSections,
+  formatBigSectionMapText,
+  normalizeTimeRule,
+} from "./time.js";
 import { computeScheduleFacts } from "./ai-instruction.js";
 
 export const AI_SYSTEM_PROMPT = `你是大学课表助手。把用户的话解析成课表调整指令、临时事项新增、撤销指令或查课回答，输出严格的 JSON，不要输出任何其他内容。
@@ -26,8 +33,8 @@ export const AI_SYSTEM_PROMPT = `你是大学课表助手。把用户的话解�
 5. 当用户说"撤销刚才那条调课""恢复本周的高数""取消刚才加的讲座"时：若要撤回已有调课记录设 action="revert"（优先从生效调整列表匹配 adjustment_id，或设 revert_scope="last"/"match"）；若是取消刚加的某次课/事项，用 revert 或 cancel 均可。
 6. 遇到"往前挪一节""提前两节""推迟一节"等相对描述时，填入 change.section_shift（如 -1、-2、1），同时保留 new_section 原文或 null。
 7. 只有当课表里有多门同名/近似课且用户没给出星期节次，或对调双方节次完全缺失，或用户想改课但未说明是哪门课（如"就这周换，下周恢复正常"），或范围过大无法锁定具体课（如"把周五的课全取消"）时，才设对应改课 action（禁止改成 query）并设 detected=true、在 ambiguity.question 里追问；禁止无依据猜测课程。节次、口语时间（如"下午""晚上""第三四节""2点半"）保留原文即可，不算模糊。
-8. 当用户只是查课、找空课、问剩余课次或问上课时间地点（如"这周哪天下午没课""明天有什么课""高数还剩几节"）时，设 action="query"，严格依据上下文给出的事实在 reply 里给出简明回答（禁止编造），detected=false。
-9. 未明确说出"从下周开始""以后都""每周""一直"时，new_week_scope 默认一律填 this_week_only（禁止擅自改成 from_now_on）；明确"从下周开始""以后都"→ from_now_on；明确周次（如"第10周""单周"）→ specific_weeks。当 new_week_scope="from_now_on" 且用户说了起始周（如"14周及以后""从第14周起"）时，target.week 必须填纯数字周次原文（如"14"或"第14周"），不要带"及以后""起"等修饰词。
+8. 当用户只是查课、找空课、问某门课上第几周到第几周、问剩余课次或问上课时间地点（如"这周哪天下午没课""明天有什么课""通信网与现代交换技术上第几周到第几周""高数还剩几节"）时，设 action="query"，严格依据上下文中的「全学期课程周次总览」与生效课表事实在 reply 里给出简明回答（禁止编造），detected=false。
+9. 明确说出具体周次或周次范围（如"第10周""第一周到第12周""1-12周""单周""双周""第3、5、7周"）时，必须设 new_week_scope="specific_weeks"，并把周次范围填入 target.week（优先写成 "1-12周" 等简洁形式）；明确说出"整学期""一整个学期""全学期""所有周""全部周次"时，设 new_week_scope="from_now_on" 且 target.week="1"（或 specific_weeks 并填入该课全学期周次）；明确说出"从下周开始""以后都""每周""一直""14周及以后"时，设 new_week_scope="from_now_on"（若说了起始周如"14周及以后""从第14周起"，target.week 填纯数字如 "14"）；仅当用户完全未提及任何多周范围或长期生效时，new_week_scope 才默认填 this_week_only。
 10. 课程对调（swap）时，target.course 填第一门，change.new_weekday / new_section 填第二门的时段；双方明确时设 detected=false 且 question 为空字符串。
 11. 只输出 JSON，不解释。`;
 
@@ -39,10 +46,46 @@ function formatSessionLine(s, extra = "") {
   return `${wd}${s.startSection}-${s.endSection}节:${tag}${s.course}${loc}${mod}${extra}`;
 }
 
+function formatSessionWeeksSuffix(s) {
+  const txt = formatWeeksText(s?.weeks);
+  return txt ? `(${txt})` : "";
+}
+
+// 聚合全学期基准课周次总览（避免仅停留在某一周视图时查不到课程全学期起止周）
+function summarizeAllCoursesWeeks(bases) {
+  if (!Array.isArray(bases) || bases.length === 0) return "";
+  const byCourse = new Map();
+  for (const b of bases) {
+    if (!b?.course) continue;
+    const wd = WEEK_NAMES[(b.weekday || 1) - 1] || `周${b.weekday}`;
+    const wk = formatWeeksText(b.weeks) || "未设周次";
+    const slot = `${wd}${b.startSection}-${b.endSection}节:${wk}`;
+    if (!byCourse.has(b.course)) byCourse.set(b.course, []);
+    byCourse.get(b.course).push(slot);
+  }
+  return [...byCourse.entries()]
+    .slice(0, 30)
+    .map(([course, slots]) => `${course}(${slots.join(", ")})`)
+    .join("；");
+}
+
 function summarizeSectionTimes(settings) {
   const secs = settings?.sections || [];
   if (!secs.length) return "";
   return secs.map(s => `${s.index}:${s.start}-${s.end}`).join(" ");
+}
+
+function summarizeTimeRule(settings) {
+  const count = settings?.sectionsCount || settings?.sections?.length || DEFAULT_SECTIONS_COUNT;
+  const rule = normalizeTimeRule(settings?.timeRule, count);
+  const { total, morningCount, afternoonCount, eveningCount } = getPeriodCounts(rule, count);
+  const longBreaks = getLongBreakSections(rule, total);
+  const lbText = longBreaks.length ? `大课间${rule.longBreakAfterMorning2}分(第${longBreaks.join("/")}节后)` : "无大课间";
+  const bigMap = formatBigSectionMapText(rule, total);
+  const starts = [`上午${rule.morningStart}起`];
+  if (afternoonCount > 0) starts.push(`下午${rule.afternoonStart}起`);
+  if (eveningCount > 0) starts.push(`晚上${rule.eveningStart}起`);
+  return `共${total}节（上午${morningCount}节、下午${afternoonCount}节、晚上${eveningCount}节），${starts.join("、")}，每节${rule.classDuration}分，普通课间${rule.breakDuration}分，${lbText}；大节映射：${bigMap}`;
 }
 
 export function buildAiScheduleContext(bases, adjustments, settings, viewWeek, todayStr = todayDateStr()) {
@@ -52,7 +95,7 @@ export function buildAiScheduleContext(bases, adjustments, settings, viewWeek, t
   const tomorrowWdName = WEEK_NAMES[tomorrowInfo.weekday - 1];
 
   const activeText = viewEval.sessions.length
-    ? viewEval.sessions.slice(0, 60).map(s => formatSessionLine(s)).join("；")
+    ? viewEval.sessions.slice(0, 60).map(s => formatSessionLine(s, formatSessionWeeksSuffix(s))).join("；")
     : "本周暂无课程";
 
   const nonCurrentText = viewEval.nonCurrentSessions.length
@@ -79,7 +122,7 @@ export function buildAiScheduleContext(bases, adjustments, settings, viewWeek, t
   // 查看周与真实本周不同时，补充真实本周的生效课表与空闲，避免翻到下周问本周答偏
   if (todayInfo.week !== viewWeek) {
     const realText = realWeekEval.sessions.length
-      ? realWeekEval.sessions.slice(0, 60).map(s => formatSessionLine(s)).join("；")
+      ? realWeekEval.sessions.slice(0, 60).map(s => formatSessionLine(s, formatSessionWeeksSuffix(s))).join("；")
       : "真实本周暂无课程";
     lines.push(`真实本周（第${todayInfo.week}周）生效课表：${realText}`);
     lines.push(`真实本周（第${todayInfo.week}周）空闲节次：${facts.realWeekFreeSlots}`);
@@ -87,6 +130,11 @@ export function buildAiScheduleContext(bases, adjustments, settings, viewWeek, t
 
   lines.push(`第${viewWeek}周生效课表：${activeText}`);
   lines.push(`第${viewWeek}周空闲节次：${facts.viewFreeSlots}`);
+
+  const allCourseWeeksText = summarizeAllCoursesWeeks(bases);
+  if (allCourseWeeksText) {
+    lines.push(`全学期课程周次总览（原课表，已调课程以生效课表和调课记录为准）：${allCourseWeeksText}`);
+  }
 
   if (facts.activeAdjustments.length > 0) {
     const adjSummary = facts.activeAdjustments
@@ -106,6 +154,8 @@ export function buildAiScheduleContext(bases, adjustments, settings, viewWeek, t
     lines.push(`本学期剩余课次统计（含今天及以后）：${remText}`);
   }
 
+  const ruleText = summarizeTimeRule(settings);
+  if (ruleText) lines.push(`当前作息规则：${ruleText}`);
   const secText = summarizeSectionTimes(settings);
   if (secText) lines.push(`节次作息：${secText}`);
 

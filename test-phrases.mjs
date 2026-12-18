@@ -68,7 +68,7 @@ const PRESET_ADJUSTMENTS = [
   },
 ];
 
-// ---------- 22 句分层评测集（原 12 句回归 + 10 句底座新闭环） ----------
+// ---------- 24 句分层评测集（原 22 句回归 + 2 句全学期周次查课与多周调课） ----------
 const CASES = [
   // 原阶段一 + 扩展 12 句
   { phrase: "周三第三四节的计算机网络换到周五下午，教室换成 B 楼 302", expectAction: "reschedule" },
@@ -95,6 +95,10 @@ const CASES = [
   { phrase: "明天有什么课", expectAction: "query", viewWeek: 12, checkResult: (r) => r.status === "query" && r.reply.includes("高") },
   { phrase: "这学期大学英语还剩几节课", expectAction: "query", checkResult: (r) => r.status === "query" && /\d+/.test(r.reply) },
   { phrase: "周三第三四节在图书馆有个小组讨论", expectAction: "add", checkResult: (r) => r.status === "confirm" && r.adjustments[0].target.kind === "event" && Boolean(r.conflictWarning) },
+
+  // 新增 2 句：停在单周视图查全学期周次 + 跨多周一次性调课
+  { phrase: "计算机网络上第几周到第几周", expectAction: "query", checkResult: (r) => r.status === "query" && /1/.test(r.reply) && /16/.test(r.reply) },
+  { phrase: "第一周到第12周的大学英语，只上第4节", expectAction: "reschedule", checkResult: (r) => r.status === "confirm" && r.adjustments[0].scope.kind === "specific_weeks" && r.confirmView?.scopeText === "1-12周" },
 ];
 
 async function callModel(messages) {
