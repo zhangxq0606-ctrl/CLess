@@ -136,15 +136,17 @@
           <text v-if="higherSectionWarn" class="hint-warn">{{ higherSectionWarn }}</text>
 
           <view class="sv-row sv-tap-row" @click="toggleFixedDuration(!ruleForm.fixedDuration)">
-            <view class="row-col">
-              <text class="row-title">固定每节时长</text>
-              <view v-if="ruleForm.fixedDuration" class="row-sub-line">
-                <text class="row-sub">改开始自动推算</text>
-                <text class="dur-chip" @click.stop="openValModal('classDuration')">{{ ruleForm.classDuration }} 分钟 ›</text>
+            <text class="row-title">固定每节时长</text>
+            <view class="sv-fixed-right">
+              <view
+                v-if="ruleForm.fixedDuration"
+                class="dur-chip"
+                @click.stop="openValModal('classDuration')"
+              >
+                <text>{{ ruleForm.classDuration }} 分 ›</text>
               </view>
-              <text v-else class="row-sub">已自由放开各节下课时间</text>
+              <view class="kb-switch" :class="{ on: ruleForm.fixedDuration }"><view class="kb-knob"></view></view>
             </view>
-            <view class="kb-switch" :class="{ on: ruleForm.fixedDuration }"><view class="kb-knob"></view></view>
           </view>
 
           <view class="sv-row sv-tap-row" @click="openRuleSheet">
@@ -229,26 +231,34 @@
       <SettingsAboutPanel v-else-if="subPanel === 'about'" ref="aboutPanelRef" />
     </view>
 
-    <!-- 底部抽屉：按规律一键排全天（三段式节次条直操版，支持多校自由分段与点缝设大课间） -->
+    <!-- 底部抽屉：按规律一键排全天（三段式节次条直操版，通透无框分层） -->
     <view v-if="ruleSheetMounted" class="sv-sheet-mask rule-mask" :class="{ open: ruleSheetOpen }" @click="closeRuleSheet">
       <view class="sv-sheet sv-rule-sheet" @click.stop>
         <view class="sv-ps-head">
           <view class="sv-ps-spacer"></view>
-          <text class="sv-ps-title">按规律排全天作息</text>
+          <view class="sv-rt-head-mid">
+            <text class="sv-ps-title">按规律排全天作息</text>
+            <text class="sv-rt-head-tip">点竖杠设大课间</text>
+          </view>
           <view class="sv-ps-close" @click="closeRuleSheet">×</view>
         </view>
 
         <view class="sv-rt-list">
-          <view v-for="seg in ruleSegments" :key="seg.key" class="sv-rt-card">
+          <view
+            v-for="(seg, segIdx) in ruleSegments"
+            :key="seg.key"
+            class="sv-rt-seg"
+            :class="{ last: segIdx === ruleSegments.length - 1 }"
+          >
             <view class="sv-rt-top">
               <view class="sv-rt-left">
                 <text class="sv-rt-name">{{ seg.label }}</text>
                 <view v-if="seg.count > 0" class="sv-rt-time" @click="openRuleTimePicker(seg.startField, seg.pickerTitle)">
                   <text>{{ seg.startTime }} ›</text>
                 </view>
-                <text v-if="seg.endTime" class="sv-rt-end">至 {{ seg.endTime }}</text>
+                <text v-if="seg.endTime" class="sv-rt-end">– {{ seg.endTime }}</text>
               </view>
-              <view class="stepper">
+              <view class="stepper sv-rt-stepper">
                 <view class="step-btn sv-rt-step" @click="changeRulePeriodCount(seg.key, -1)">−</view>
                 <text class="step-val sv-rt-step-val">{{ seg.count }} 节</text>
                 <view class="step-btn sv-rt-step" @click="changeRulePeriodCount(seg.key, 1)">+</view>
@@ -271,24 +281,23 @@
                 </view>
               </template>
             </view>
-            <text v-else class="sv-rt-empty">无安排，点右侧 + 添加</text>
+            <text v-else class="sv-rt-empty">未安排</text>
           </view>
         </view>
 
         <view class="sv-rt-dur-row">
-          <text class="sv-rt-dur-lbl">课间时长</text>
+          <text class="sv-rt-dur-lbl">课间</text>
           <view class="sv-rt-dur-pills">
             <view class="sv-rt-dur-pill" @click="openValModal('breakDuration')">
-              <text>普通 {{ ruleForm.breakDuration }} 分</text>
+              <text>普通 {{ ruleForm.breakDuration }} 分 ›</text>
             </view>
             <view class="sv-rt-dur-pill" @click="openValModal('longBreakAfterMorning2')">
-              <text>大课间 {{ ruleForm.longBreakAfterMorning2 === ruleForm.breakDuration ? "同普通" : ruleForm.longBreakAfterMorning2 + " 分" }}</text>
+              <text>大课间 {{ ruleForm.longBreakAfterMorning2 === ruleForm.breakDuration ? "同普通" : ruleForm.longBreakAfterMorning2 + " 分" }} ›</text>
             </view>
           </view>
         </view>
 
         <text v-if="rulePreviewError" class="hint-warn">{{ rulePreviewError }}</text>
-        <text v-else class="sv-rt-tip">点两节之间的竖杠可设大课间（同步用于大节导入）</text>
 
         <button class="sv-ps-save sv-rt-save" @click="applyTimeRule">应用到全部 {{ ruleTotalCount }} 节</button>
       </view>
@@ -527,9 +536,9 @@ const activeRuleLongBreaks = computed(() => getLongBreakSections(ruleForm.value,
 const formatSpanSummary = (secs, mEnd = morningLen.value, aLen = afternoonLen.value) => {
   const aEnd = mEnd + aLen;
   const parts = [];
-  if (mEnd > 0 && secs[mEnd - 1]) parts.push(`上午 ${secs[0].start}-${secs[mEnd - 1].end}`);
-  if (aLen > 0 && secs[aEnd - 1]) parts.push(`下午 ${secs[mEnd].start}-${secs[aEnd - 1].end}`);
-  if (secs.length > aEnd) parts.push(`晚 ${secs[aEnd].start}-${secs[secs.length - 1].end}`);
+  if (mEnd > 0 && secs[mEnd - 1]) parts.push(`${secs[0].start}–${secs[mEnd - 1].end}`);
+  if (aLen > 0 && secs[aEnd - 1]) parts.push(`${secs[mEnd].start}–${secs[aEnd - 1].end}`);
+  if (secs.length > aEnd) parts.push(`${secs[aEnd].start}–${secs[secs.length - 1].end}`);
   return parts.join(" · ");
 };
 
@@ -537,11 +546,7 @@ const ruleBriefSummary = computed(() => {
   const { morningCount, afternoonCount, eveningCount } = savedCounts.value;
   const seg = eveningCount > 0 ? `${morningCount}+${afternoonCount}+${eveningCount}` : `${morningCount}+${afternoonCount}`;
   const r = settings.value.timeRule || ruleForm.value;
-  const parts = [seg, `${r.morningStart}`];
-  if (afternoonCount > 0) parts.push(`${r.afternoonStart}`);
-  if (eveningCount > 0) parts.push(`${r.eveningStart}`);
-  parts.push(`课间 ${r.breakDuration}/${r.longBreakAfterMorning2} 分`);
-  return parts.join(" · ");
+  return `${seg} · 课间 ${r.breakDuration}/${r.longBreakAfterMorning2} 分`;
 });
 
 const currentSectionsSummary = computed(() => formatSpanSummary(settings.value.sections || []));
@@ -1177,15 +1182,17 @@ defineExpose({
   background: currentColor;
 }
 
-.row-sub-line { display: flex; align-items: center; gap: 10rpx; }
+.sv-fixed-right { display: flex; align-items: center; gap: 16rpx; flex-shrink: 0; }
 .dur-chip {
-  font-size: 22rpx;
+  font-size: 24rpx;
   font-weight: 600;
   color: var(--kb-accent);
   background: var(--kb-bg-subtle);
-  padding: 4rpx 14rpx;
-  border-radius: 10rpx;
+  padding: 8rpx 18rpx;
+  border-radius: 14rpx;
+  font-variant-numeric: tabular-nums;
 }
+.dur-chip:active { opacity: 0.72; }
 .danger-txt { color: var(--kb-danger); }
 
 .hint-warn {
@@ -1213,26 +1220,38 @@ defineExpose({
 .step-btn.lg { width: 72rpx; font-size: 24rpx; }
 .step-val { font-size: 26rpx; font-weight: 600; color: var(--kb-text-main); min-width: 78rpx; text-align: center; font-variant-numeric: tabular-nums; }
 
-/* 按规律排全天弹层：三段式节次条直操版 */
+/* 按规律排全天弹层：通透无框三段式节次条直操版 */
 .rule-mask { z-index: 105; }
 .sv-rule-sheet {
   max-height: 88vh;
   display: flex;
   flex-direction: column;
 }
+.sv-rt-head-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4rpx;
+}
+.sv-rt-head-tip {
+  font-size: 21rpx;
+  color: var(--kb-text-muted);
+}
 .sv-rt-list {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
   margin-top: 8rpx;
 }
-.sv-rt-card {
-  background: var(--kb-bg-subtle);
-  border-radius: 22rpx;
-  padding: 18rpx 20rpx 20rpx;
+.sv-rt-seg {
+  padding: 26rpx 0 28rpx;
+  border-bottom: 1rpx solid var(--kb-border);
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
+  gap: 18rpx;
+}
+.sv-rt-seg.last {
+  border-bottom: none;
+  padding-bottom: 20rpx;
 }
 .sv-rt-top {
   display: flex;
@@ -1247,103 +1266,109 @@ defineExpose({
   min-width: 0;
 }
 .sv-rt-name {
-  font-size: 26rpx;
-  font-weight: 700;
+  font-size: 28rpx;
+  font-weight: 600;
   color: var(--kb-text-main);
   flex-shrink: 0;
 }
 .sv-rt-time {
-  padding: 4rpx 14rpx;
-  border-radius: 12rpx;
-  background: var(--kb-bg-surface);
-  font-size: 23rpx;
+  padding: 6rpx 16rpx;
+  border-radius: 14rpx;
+  background: var(--kb-bg-subtle);
+  font-size: 24rpx;
   font-weight: 600;
   color: var(--kb-accent);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
+.sv-rt-time:active { opacity: 0.72; }
 .sv-rt-end {
-  font-size: 21.5rpx;
+  font-size: 23rpx;
   color: var(--kb-text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.sv-rt-stepper {
+  gap: 8rpx;
 }
 .sv-rt-step {
   width: 48rpx;
   height: 48rpx;
   border-radius: 14rpx;
-  background: var(--kb-bg-surface);
-  border: 1rpx solid var(--kb-border);
+  background: var(--kb-bg-subtle);
+  color: var(--kb-text-sub);
   font-size: 28rpx;
+  font-weight: 500;
 }
+.sv-rt-step:active { opacity: 0.65; }
 .sv-rt-step-val {
-  min-width: 60rpx;
-  font-size: 23.5rpx;
+  min-width: 62rpx;
+  font-size: 25rpx;
+  font-weight: 600;
 }
 .sv-rt-track {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  row-gap: 10rpx;
+  row-gap: 12rpx;
 }
 .sv-rt-blk {
   flex: 1;
-  min-width: 56rpx;
-  height: 54rpx;
-  border-radius: 14rpx;
-  background: var(--kb-bg-surface);
-  border: 1rpx solid var(--kb-border);
+  min-width: 58rpx;
+  height: 60rpx;
+  border-radius: 16rpx;
+  background: var(--kb-bg-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 23rpx;
+  font-size: 26rpx;
   font-weight: 600;
   color: var(--kb-text-main);
   font-variant-numeric: tabular-nums;
 }
 .sv-rt-gap {
-  width: 28rpx;
-  height: 54rpx;
+  width: 32rpx;
+  height: 60rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
+.sv-rt-gap:active { opacity: 0.65; }
 .sv-rt-gap.long {
-  width: 72rpx;
+  width: 82rpx;
 }
 .sv-rt-gap-bar {
   width: 6rpx;
-  height: 20rpx;
+  height: 24rpx;
   border-radius: 99rpx;
   background: var(--kb-border-strong);
 }
 .sv-rt-gap-pill {
-  font-size: 19rpx;
-  font-weight: 700;
-  color: var(--kb-accent);
-  background: var(--kb-bg-surface);
-  border: 1.5rpx solid var(--kb-accent);
-  padding: 4rpx 8rpx;
+  font-size: 20rpx;
+  font-weight: 600;
+  color: var(--kb-accent-fg);
+  background: var(--kb-accent);
+  padding: 8rpx 12rpx;
   border-radius: 99rpx;
+  line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .sv-rt-empty {
-  font-size: 22rpx;
+  font-size: 24rpx;
   color: var(--kb-text-muted);
-  padding: 4rpx 2rpx;
+  padding: 6rpx 2rpx;
 }
 .sv-rt-dur-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20rpx 4rpx 8rpx;
-  margin-top: 8rpx;
+  padding: 24rpx 0 28rpx;
   border-top: 1rpx solid var(--kb-border);
 }
 .sv-rt-dur-lbl {
-  font-size: 25rpx;
+  font-size: 26rpx;
   font-weight: 500;
   color: var(--kb-text-sub);
 }
@@ -1353,23 +1378,19 @@ defineExpose({
   gap: 12rpx;
 }
 .sv-rt-dur-pill {
-  padding: 10rpx 18rpx;
+  padding: 10rpx 20rpx;
   border-radius: 14rpx;
   background: var(--kb-bg-subtle);
-  font-size: 23rpx;
+  font-size: 24rpx;
   font-weight: 600;
   color: var(--kb-accent);
   font-variant-numeric: tabular-nums;
 }
-.sv-rt-tip {
-  display: block;
-  font-size: 21rpx;
-  color: var(--kb-text-muted);
-  text-align: center;
-  padding: 10rpx 0 18rpx;
-}
+.sv-rt-dur-pill:active { opacity: 0.72; }
 .sv-rt-save {
-  margin-top: 4rpx;
+  margin-top: 6rpx;
+  height: 84rpx;
+  line-height: 84rpx;
 }
 .sec-groups-wrap { display: flex; flex-direction: column; padding-bottom: 24rpx; }
 .st-row { padding: 20rpx 0; }
