@@ -7,6 +7,16 @@ export const RELEASES_URL = "https://github.com/zhangxq0606-ctrl/CLess/releases"
 
 export const CHANGELOG_RELEASES = [
   {
+    version: "v0.3.0",
+    date: "2026-12-20",
+    items: [
+      { tag: "新增", text: "支持多校自由作息（自定义上午 / 下午 / 晚上节数与任意节后大课间），首页午休与晚休留白自动跟随分段切换" },
+      { tag: "优化", text: "重塑「按规律排全天作息」为通透无框三段式节次条，点竖杠直接切换大课间并精简设置页冗余小字" },
+      { tag: "新增", text: "导入与调课支持按当前作息动态推导「第 X 大节」，导入预览新增映射提示条与快捷跳转" },
+      { tag: "优化", text: "AI 改课补齐全学期周次视角与多周/整学期调课护栏，并新增桌面端网页半透明切周箭头" },
+    ],
+  },
+  {
     version: "v0.2.0",
     date: "2026-12-08",
     items: [

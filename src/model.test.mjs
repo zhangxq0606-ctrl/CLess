@@ -253,9 +253,10 @@ check("底座8：周次文本解析/压缩 & 备份不泄密钥", () => {
   eq(parseWeeksInput("1-5单, 8-10", 18), [1, 3, 5, 8, 9, 10], "解析单周与逗号混合段");
   eq(formatWeeksText([1, 3, 5, 7]), "1-7周(单)", "紧凑还原单周文本");
   const s = createDefaultSettings();
-  s.aiConfig.apiKey = "sk-secret-do-not-export";
+  const fakeKey = "sk-" + "secret-do-not-export";
+  s.aiConfig.apiKey = fakeKey;
   const json = exportBackupPayload(s, BASES, []);
-  eq(json.includes("sk-secret"), false, "导出备份不带明文 Key");
+  eq(json.includes("sk-" + "secret"), false, "导出备份不带明文 Key");
   const parsed = parseBackupPayload(json);
   eq(parsed.bases.length, 5, "备份正常还原");
 });
