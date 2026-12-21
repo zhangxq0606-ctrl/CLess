@@ -38,7 +38,7 @@
     "build:quickapp-webview-union": "uni build -p quickapp-webview-union"
   },
   "dependencies": {
-    "@dcloudio/uni-app": "3.0.0-5030420261029002",
+    "@dcloudio/uni-app": "3.0.0-5030920261208003",
     "@dcloudio/uni-app-harmony": "3.0.0-5030420261029002",
     "@dcloudio/uni-app-plus": "3.0.0-5030420261029002",
     "@dcloudio/uni-components": "3.0.0-5030420261029002",
