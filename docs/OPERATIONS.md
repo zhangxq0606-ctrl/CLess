@@ -1,7 +1,6 @@
-# CLess 双端发版与运维执行手册（面向 AI 协作）
+# CLess 双端发版与运维手册
 
-> **触发条件**：船长提及「发新版 / 发版本 / 打包 APK / 部署官网 / 更新网页版 / 升版本号」时读取本手册并按对应分支配合执行。
-> 本文件是发版顺序、防泄密护栏、脚本入口与回滚策略的唯一事实源；脚本具体参数以 `package.json` 与 `scripts/release.mjs` 为准。
+> **说明**：本文件记录发版顺序、防泄密护栏、脚本入口与回滚策略；脚本具体参数以 `package.json` 与 `scripts/release.mjs` 为准。
 
 ## 一、双端用户接收新版本的机制
 
@@ -13,7 +12,7 @@
 ## 二、分支 A：全量发新版（Android APK + iOS 网页版 + 官网）
 
 > **核心顺序铁律**：**先公开带 `.apk` 的 GitHub Release，最后再部署新版官网**。顺序颠倒会导致官网下载链接提前指向尚未公开的新版本而 404。
-> **授权边界**：涉及 `git commit`、`git push`、`git tag`、公开 Release 或 Cloudflare 部署前须已获船长当次明示授权；本机连 GitHub / Cloudflare 需在当前会话注入 `HTTP_PROXY=http://127.0.0.1:7897` 与 `HTTPS_PROXY=http://127.0.0.1:7897`（严禁写入仓库文件）。
+> **授权边界**：执行 `git commit`、`git push`、`git tag`、公开 Release 或 Cloudflare 部署前需由维护者确认；若处于受限网络环境，可在当前会话按需注入 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量（不写入仓库文件）。
 
 ### 步骤 1：补日志 + 发版准备（AI 执行）
 1. 在 `app/src/composables/updater.js` 的 `CHANGELOG_RELEASES` 顶部新增 `v<新版本>` 条目（日期 + 面向用户的简洁变更点）。
@@ -26,7 +25,7 @@
 
 ### 步骤 2：HBuilderX 云打包正式签名 APK（优先 CLI 自动，支持界面兜底）
 - **自动路径（推荐）**：确认本机 HBuilderX 已打开且已登录 DCloud 账号，且 `.env.local` 已配好 `HBUILDERX_CLI`、`CLESS_CERT_FILE`、`CLESS_CERT_ALIAS`、`CLESS_CERT_PASSWORD`、`CLESS_STORE_PASSWORD` 后，直接执行 `npm run release:pack`（自动调用 `cli.exe pack` 打包、立即清理临时配置、还原本地 Key 并接续完成步骤 3.1 的零密钥体检与归档）。
-- **界面兜底**：若 CLI 报错或未登录，请船长在 HBuilderX 中对 `app/` 执行「发行 → 原生 App-云打包」（包名 `me.captainxq.cless` + 同一份自有 `.keystore`），拿到 APK 后执行 `npm run release:stage-apk -- "<APK 路径>"`。
+- **界面兜底**：若 CLI 报错或未登录，在 HBuilderX 中对 `app/` 执行「发行 → 原生 App-云打包」（包名 `me.captainxq.cless` + 同一份自有 `.keystore`），拿到 APK 后执行 `npm run release:stage-apk -- "<APK 路径>"`。
 - **完成判据**：`.tmp/release-v<ver>/CLess_<ver>.apk` 与 `SHA256SUMS.txt` 已生成、APK 零密钥扫描通过且本地 `key.local.js` 已还原。
 
 ### 步骤 3：验包 + 还原 Key + 提交打标并公开 GitHub Release（AI 执行）
@@ -34,8 +33,8 @@
    - 立刻还原本地调试 Key（`key.local.js`）
    - 解包扫描 APK 内部所有文本/JS/JSON 拦截 `sk-*` 泄露并校验含 `app-service.js`
    - 归档至 `.tmp/release-v<ver>/CLess_<ver>.apk`、生成 `SHA256SUMS.txt`、回写真实包体 MB 至 `website/index.html` 并复跑 `version:check`
-2. 跑公开仓库安全体检 `python ~/.agents/scripts/check_public_repo.py .`（0 issue / 0 warning）。
-3. 按 `git-commit` 规范提交改动并推送 `main`，打标签 `git tag -a v<ver> -m "Release v<ver>"` 并 `git push origin v<ver>`（等待 `.github/workflows/release.yml` 建草稿，或直接 `gh release create`）。
+2. 跑发布前安全与密钥体检（确保 0 issue）。
+3. 提交改动并推送 `main`，打标签 `git tag -a v<ver> -m "Release v<ver>"` 并 `git push origin v<ver>`（等待 `.github/workflows/release.yml` 建草稿，或直接 `gh release create`）。
 4. 上传 `.tmp/release-v<ver>/CLess_<ver>.apk` 与 `SHA256SUMS.txt` 至 GitHub Release `v<ver>`，补全发行说明并设为**公开（非 draft）**。
 - **完成判据**：GitHub Release `v<ver>` 状态为 Published，含 `CLess_<ver>.apk` 与 `SHA256SUMS.txt` 两个附件。
 
@@ -46,8 +45,8 @@
    - `https://cless.captainxq.me/app/` 正常返回
    - `https://cless.captainxq.me/dl/latest.json` 返回 `version === <ver>`
    - `HEAD https://cless.captainxq.me/dl/v<ver>/CLess_<ver>.apk` 返回 200 且体积 > 1 MB
-3. 交付给船长真机验收点：旧版 App 点「关于 CLess → 检查更新」实测一键覆盖升级（或直装新 APK），核对旧课表保留、原生海盐薄荷静态启动屏生效；iPhone 打开桌面 PWA 确认弹出刷新提示。
-- **完成判据**：`verify-live` 4 项全绿并列出船长真机验收点。
+3. 真机验收点：旧版 App 点「关于 CLess → 检查更新」实测一键覆盖升级（或直装新 APK），核对旧课表保留、原生海盐薄荷静态启动屏生效；iPhone 打开桌面 PWA 确认弹出刷新提示。
+- **完成判据**：`verify-live` 4 项全绿并完成真机验收。
 
 ## 三、分支 B：仅更新官网或 iOS 网页版（不发 Android APK）
 

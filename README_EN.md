@@ -4,7 +4,7 @@
 
 # CLess
 
-[English](README_EN.md) | [中文](README.md)
+**English** | [中文](README.md)
 
 **College timetable that takes one sentence — local-first, ad-free, undoable.**
 

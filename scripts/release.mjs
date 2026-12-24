@@ -58,7 +58,7 @@ function cmdPrep(rawVer) {
   console.log(`
 ============================================================
 READY  v${ver} 打包前检查已全部通过！
-请船长在 HBuilderX 中对 app/ 执行「发行 → 原生 App-云打包」：
+请在 HBuilderX 中对 app/ 执行「发行 → 原生 App-云打包」：
   - 包名：me.captainxq.cless
   - 证书：使用同一份自有证书（.keystore）
 拿到新 APK 后执行：
@@ -96,7 +96,7 @@ function cmdStageApk(apkInput) {
 DONE  正式安装包已就绪：
   APK：${dstApk}（${sizeBytes} bytes / ${sizeMb} MB）
   SHA：${dstSha}
-后续严格顺序（获船长授权后执行）：
+后续严格顺序（确认授权后执行）：
   1. git commit & git push origin main
   2. git tag -a v${ver} -m "Release v${ver}" && git push origin v${ver}
   3. 上传 APK 与 SHA256SUMS.txt 并公开 GitHub Release v${ver}

@@ -1,6 +1,7 @@
 {
   "name": "cless-app",
   "version": "0.3.0",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "dev:custom": "uni -p",
     "dev:h5": "uni",
