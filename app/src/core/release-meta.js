@@ -1,6 +1,6 @@
 // 纯逻辑版本比对、发布元数据解析与更新日志事实源（零 Vue/uni 依赖）
 
-export const SITE_URL = "https://cless.captainxq.me";
+export const SITE_URL = "https://cless.bitpirate.cn";
 export const REPO_URL = "https://github.com/zhangxq0606-ctrl/CLess";
 export const ISSUES_URL = "https://github.com/zhangxq0606-ctrl/CLess/issues";
 export const RELEASES_URL = "https://github.com/zhangxq0606-ctrl/CLess/releases";

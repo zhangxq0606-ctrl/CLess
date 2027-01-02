@@ -22,7 +22,7 @@ import {
 } from "./release-checks.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const SITE = "https://cless.captainxq.me";
+const SITE = "https://cless.bitpirate.cn";
 const [cmd, arg] = process.argv.slice(2);
 
 function readPkgVersion() {

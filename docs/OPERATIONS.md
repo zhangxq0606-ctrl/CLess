@@ -41,10 +41,10 @@
 ### 步骤 4：部署官网与网页版 + 线上 4 项巡检（AI 执行）
 1. 在带本地代理环境变量的会话中执行 `npm run release:deploy-web`（内部自动跑 `version:check` → 零密钥 `build:site` → `wrangler pages deploy website-dist --project-name=cless --branch=main --commit-dirty=true`）。
 2. 执行 `npm run release:verify-live -- <ver>`，核验全部 4 项返回 OK：
-   - `https://cless.captainxq.me/` 含 `v<ver>`
-   - `https://cless.captainxq.me/app/` 正常返回
-   - `https://cless.captainxq.me/dl/latest.json` 返回 `version === <ver>`
-   - `HEAD https://cless.captainxq.me/dl/v<ver>/CLess_<ver>.apk` 返回 200 且体积 > 1 MB
+   - `https://cless.bitpirate.cn/` 含 `v<ver>`
+   - `https://cless.bitpirate.cn/app/` 正常返回
+   - `https://cless.bitpirate.cn/dl/latest.json` 返回 `version === <ver>`
+   - `HEAD https://cless.bitpirate.cn/dl/v<ver>/CLess_<ver>.apk` 返回 200 且体积 > 1 MB
 3. 真机验收点：旧版 App 点「关于 CLess → 检查更新」实测一键覆盖升级（或直装新 APK），核对旧课表保留、原生海盐薄荷静态启动屏生效；iPhone 打开桌面 PWA 确认弹出刷新提示。
 - **完成判据**：`verify-live` 4 项全绿并完成真机验收。
 

@@ -79,7 +79,7 @@ jobs:
 
           ### 下载与使用
           - **Android**：下载 \`CLess_${VER}.apk\` 直接安装（包名 \`me.captainxq.cless\`，后续新版支持保留课表覆盖升级）。
-          - **iPhone / iPad**：使用 Safari 打开 [https://cless.captainxq.me/app/](https://cless.captainxq.me/app/) → 点「分享」→「添加到主屏幕」，即可全屏沉浸使用。
+          - **iPhone / iPad**：使用 Safari 打开 [https://cless.bitpirate.cn/app/](https://cless.bitpirate.cn/app/) → 点「分享」→「添加到主屏幕」，即可全屏沉浸使用。
 
           ### 首次安装提示（Android 侧载）
           - 未上架国内应用商店时，系统可能弹出「未知来源 / 风险提示」，选择「仍要安装 / 继续安装」即可。

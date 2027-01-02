@@ -44,7 +44,7 @@
       <text class="sv-sec-lbl">开源与支持</text>
       <view class="sv-row sv-tap-row" @click="openExternalUrl(SITE_URL)">
         <text class="row-title">官方网站</text>
-        <text class="row-val">cless.captainxq.me</text>
+        <text class="row-val">cless.bitpirate.cn</text>
         <text class="row-chev">›</text>
       </view>
       <view class="sv-row sv-tap-row" @click="openExternalUrl(REPO_URL)">

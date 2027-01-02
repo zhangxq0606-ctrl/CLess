@@ -1106,7 +1106,7 @@ await (async () => {
     const { default: worker } = await import(`data:text/javascript;base64,${Buffer.from(workerSrc, "utf8").toString("base64")}`);
     const fakeEnv = { ASSETS: { fetch: () => new Response("asset-ok", { status: 200 }) } };
     const callWorker = (path, init = {}, envOverride = null) =>
-      worker.fetch(new Request(`https://cless.captainxq.me${path}`, init), envOverride || fakeEnv);
+      worker.fetch(new Request(`https://cless.bitpirate.cn${path}`, init), envOverride || fakeEnv);
 
     // 1. 路径白名单与方法白名单
     const r404 = await callWorker("/api/unknown", { method: "POST" });
@@ -1123,13 +1123,13 @@ await (async () => {
 
     const r405 = await callWorker("/api/chat", {
       method: "GET",
-      headers: { Origin: "https://cless.captainxq.me" },
+      headers: { Origin: "https://cless.bitpirate.cn" },
     });
     eq(r405.status, 405, "GET /api/chat 应拦截为 405");
 
     const r415 = await callWorker("/api/chat", {
       method: "POST",
-      headers: { Origin: "https://cless.captainxq.me", "Content-Type": "text/plain" },
+      headers: { Origin: "https://cless.bitpirate.cn", "Content-Type": "text/plain" },
       body: "hi",
     });
     eq(r415.status, 415, "非 JSON Content-Type 应拦截为 415");
@@ -1152,7 +1152,7 @@ await (async () => {
       const res = await callWorker("/api/chat", {
         method: "POST",
         headers: {
-          Origin: "https://cless.captainxq.me",
+          Origin: "https://cless.bitpirate.cn",
           "Content-Type": "application/json",
           "X-CLess-Target": target,
           Authorization: "Bearer sk-test-token",
@@ -1166,7 +1166,7 @@ await (async () => {
     const r401 = await callWorker("/api/chat", {
       method: "POST",
       headers: {
-        Origin: "https://cless.captainxq.me",
+        Origin: "https://cless.bitpirate.cn",
         "Content-Type": "application/json",
         "X-CLess-Target": "https://api.deepseek.com/chat/completions",
       },
@@ -1177,7 +1177,7 @@ await (async () => {
     const r400BadPayload = await callWorker("/api/chat", {
       method: "POST",
       headers: {
-        Origin: "https://cless.captainxq.me",
+        Origin: "https://cless.bitpirate.cn",
         "Content-Type": "application/json",
         "X-CLess-Target": "https://api.deepseek.com/chat/completions",
         Authorization: "Bearer sk-test-token",
@@ -1194,7 +1194,7 @@ await (async () => {
     const r200 = await callWorker("/api/chat", {
       method: "POST",
       headers: {
-        Origin: "https://cless.captainxq.me",
+        Origin: "https://cless.bitpirate.cn",
         "Content-Type": "application/json",
         "X-CLess-Target": "https://api.deepseek.com/chat/completions",
         Authorization: "Bearer sk-test-token",
@@ -1211,7 +1211,7 @@ await (async () => {
     const r502Redir = await callWorker("/api/chat", {
       method: "POST",
       headers: {
-        Origin: "https://cless.captainxq.me",
+        Origin: "https://cless.bitpirate.cn",
         "Content-Type": "application/json",
         "X-CLess-Target": "https://api.deepseek.com/chat/completions",
         Authorization: "Bearer sk-test-token",
@@ -1228,7 +1228,7 @@ await (async () => {
       const res = await callWorker("/api/chat", {
         method: "POST",
         headers: {
-          Origin: "https://cless.captainxq.me",
+          Origin: "https://cless.bitpirate.cn",
           "Content-Type": "application/json",
           "X-CLess-Target": "https://api.deepseek.com/chat/completions",
           Authorization: "Bearer sk-test-token",
@@ -1248,7 +1248,7 @@ await (async () => {
     const rDegrade = await callWorker("/api/chat", {
       method: "POST",
       headers: {
-        Origin: "https://cless.captainxq.me",
+        Origin: "https://cless.bitpirate.cn",
         "Content-Type": "application/json",
         "X-CLess-Target": "https://api.deepseek.com/chat/completions",
         Authorization: "Bearer sk-test-token",
@@ -1463,7 +1463,7 @@ check("版本更新元数据层：语义版本比对、体积格式化与发布�
   eq(formatBytesLabel(15414067), "14.7 MB", "MB 体积格式化准确");
   eq(formatBytesLabel(512000), "500 KB", "KB 体积格式化准确");
 
-  const up = parseReleaseResponse({ version: "0.1.3", apkUrl: "https://cless.captainxq.me/dl/v0.1.3/CLess.apk", assetSize: 15000000 }, "v0.1.2");
+  const up = parseReleaseResponse({ version: "0.1.3", apkUrl: "https://cless.bitpirate.cn/dl/v0.1.3/CLess.apk", assetSize: 15000000 }, "v0.1.2");
   eq(up.hasRelease, true, "有效发布响应 hasRelease=true");
   eq(up.hasUpdate, true, "高于当前版本 hasUpdate=true");
   eq(up.tag, "v0.1.3", "缺省 tag 自动补 v 前缀");
@@ -1474,10 +1474,10 @@ check("版本更新元数据层：语义版本比对、体积格式化与发布�
   const empty = parseReleaseResponse({}, "v0.1.2");
   eq(empty.hasRelease, false, "空版本字段应返回 hasRelease=false");
 
-  const cleaned = formatReleaseNotes("### 更新内容\n- **修复**：`apk-verify` 问题\n- 打开 [官网](https://cless.captainxq.me/) 或 [https://cless.captainxq.me/app/](https://cless.captainxq.me/app/)");
+  const cleaned = formatReleaseNotes("### 更新内容\n- **修复**：`apk-verify` 问题\n- 打开 [官网](https://cless.bitpirate.cn/) 或 [https://cless.bitpirate.cn/app/](https://cless.bitpirate.cn/app/)");
   eq(
     cleaned,
-    "更新内容\n- 修复：apk-verify 问题\n- 打开 官网 (https://cless.captainxq.me/) 或 https://cless.captainxq.me/app/",
+    "更新内容\n- 修复：apk-verify 问题\n- 打开 官网 (https://cless.bitpirate.cn/) 或 https://cless.bitpirate.cn/app/",
     "更新日志正文自动剥离 Markdown 原始符号"
   );
 });
@@ -1496,11 +1496,11 @@ check("APK 完整性校验纯逻辑：SUMS 解析、清单地址推导与 SHA-25
   eq(extractExpectedSha256("not-a-valid-line", "CLess_0.1.2.apk"), "", "非法行不参与匹配");
 
   eq(
-    buildSumsUrl("https://cless.captainxq.me/dl/v0.1.2/CLess_0.1.2.apk"),
-    "https://cless.captainxq.me/dl/v0.1.2/SHA256SUMS.txt",
+    buildSumsUrl("https://cless.bitpirate.cn/dl/v0.1.2/CLess_0.1.2.apk"),
+    "https://cless.bitpirate.cn/dl/v0.1.2/SHA256SUMS.txt",
     "APK 地址推导同目录 SHA256SUMS.txt"
   );
-  eq(buildSumsUrl("https://cless.captainxq.me/dl/v0.1.2/SHA256SUMS.txt"), "", "非 .apk 地址拒绝推导");
+  eq(buildSumsUrl("https://cless.bitpirate.cn/dl/v0.1.2/SHA256SUMS.txt"), "", "非 .apk 地址拒绝推导");
   eq(buildSumsUrl("https://x.me/apk?token=1"), "", "无文件名 URL 拒绝推导");
 
   // 纯 JS SHA-256 与 Node crypto 交叉验证（空串 / 短串 / 长串 / 中文）

@@ -14,7 +14,7 @@ CLess is a week-view timetable app for university students: import your class sc
 [![CI](https://github.com/zhangxq0606-ctrl/CLess/actions/workflows/ci.yml/badge.svg)](https://github.com/zhangxq0606-ctrl/CLess/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
-[**Use it now**](https://cless.captainxq.me/) · [**iPhone / Web PWA**](https://cless.captainxq.me/app/) · [**Android APK (Releases)**](https://github.com/zhangxq0606-ctrl/CLess/releases)
+[**Use it now**](https://cless.bitpirate.cn/) · [**iPhone / Web PWA**](https://cless.bitpirate.cn/app/) · [**Android APK (Releases)**](https://github.com/zhangxq0606-ctrl/CLess/releases)
 
 </div>
 
@@ -52,13 +52,13 @@ CLess is a week-view timetable app for university students: import your class sc
 
 ### Android
 
-1. Download the signed APK (`CLess_*.apk`, arm64, ≈ 14.7 MB) from [cless.captainxq.me](https://cless.captainxq.me/) or [GitHub Releases](https://github.com/zhangxq0606-ctrl/CLess/releases) and install it directly. Updates can be applied in-app via "About CLess → Check updates"; your timetable is preserved.
+1. Download the signed APK (`CLess_*.apk`, arm64, ≈ 14.7 MB) from [cless.bitpirate.cn](https://cless.bitpirate.cn/) or [GitHub Releases](https://github.com/zhangxq0606-ctrl/CLess/releases) and install it directly. Updates can be applied in-app via "About CLess → Check updates"; your timetable is preserved.
 2. If your university does not use the default 4+4+3 timetable, configure your morning/afternoon/evening periods and long-break slots first in Settings, then tap the corner icon to import a `.xls` / `.xlsx` timetable file exported from your school system (save locally from WeChat/QQ first if needed).
 3. Optionally configure an OpenAI-compatible API key (e.g. DeepSeek) in settings to use one-sentence AI editing; without a key everything still works fully offline with manual editing.
 
 ### iPhone / iPad / any modern browser (no install)
 
-1. Open [cless.captainxq.me/app/](https://cless.captainxq.me/app/) in Safari (desktop browsers also show subtle translucent prev/next week arrows; mobile uses horizontal swipe).
+1. Open [cless.bitpirate.cn/app/](https://cless.bitpirate.cn/app/) in Safari (desktop browsers also show subtle translucent prev/next week arrows; mobile uses horizontal swipe).
 2. Use the bottom browser controls to "Add to Home Screen" for a full-screen, offline-capable app.
 3. Align your bell schedule if needed, then import `.xls` / `.xlsx` files from the Files app in the import page.
 

@@ -12,7 +12,7 @@
 [![CI](https://github.com/zhangxq0606-ctrl/CLess/actions/workflows/ci.yml/badge.svg)](https://github.com/zhangxq0606-ctrl/CLess/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
-[**访问官网**](https://cless.captainxq.me/) · [**打开 iPhone / 网页版 PWA**](https://cless.captainxq.me/app/) · [**下载 Android 正式版 (Releases)**](https://github.com/zhangxq0606-ctrl/CLess/releases)
+[**访问官网**](https://cless.bitpirate.cn/) · [**打开 iPhone / 网页版 PWA**](https://cless.bitpirate.cn/app/) · [**下载 Android 正式版 (Releases)**](https://github.com/zhangxq0606-ctrl/CLess/releases)
 
 </div>
 
@@ -50,13 +50,13 @@
 
 ### Android 手机
 
-1. 前往 [cless.captainxq.me](https://cless.captainxq.me/) 或 [GitHub Releases](https://github.com/zhangxq0606-ctrl/CLess/releases) 下载最新正式签名包 `CLess_*.apk`（纯 64 位架构，约 14.7 MB）直接安装；后续新版可在 App 内「关于 CLess → 检查更新」直接覆盖升级，原有课表不丢失。
+1. 前往 [cless.bitpirate.cn](https://cless.bitpirate.cn/) 或 [GitHub Releases](https://github.com/zhangxq0606-ctrl/CLess/releases) 下载最新正式签名包 `CLess_*.apk`（纯 64 位架构，约 14.7 MB）直接安装；后续新版可在 App 内「关于 CLess → 检查更新」直接覆盖升级，原有课表不丢失。
 2. 如学校并非默认 4+4+3 作息，建议先在「设置 → 节数与作息 → 按规律一键排全天」调好上午／下午／晚上节数与大课间位置，再点右上角导入教务导出的 `.xls` / `.xlsx` 课表（从微信 / QQ 收到时请先点开保存到本地）。
 3. 如需使用底部「一句话改课」，在设置页填入任意 OpenAI 兼容 API Key（如 DeepSeek 等）；不填 Key 也可完整离线看课、手动调作息、加课与调课。
 
 ### iPhone / iPad / 桌面浏览器（零安装）
 
-1. 使用 Safari 打开 [cless.captainxq.me/app/](https://cless.captainxq.me/app/)（桌面端浏览器在课表左右两侧提供半透明切周箭头，手机端支持手势左右滑切周）。
+1. 使用 Safari 打开 [cless.bitpirate.cn/app/](https://cless.bitpirate.cn/app/)（桌面端浏览器在课表左右两侧提供半透明切周箭头，手机端支持手势左右滑切周）。
 2. 点击底部「分享」→「添加到主屏幕」，即可全屏启动并支持离线查看。
 3. 核对本校作息后，进入导入页从「文件」App 选中 `.xls` / `.xlsx` 课表确认导入即可。
 

@@ -2,6 +2,7 @@
 const REPO = "zhangxq0606-ctrl/CLess";
 const DL_RE = /^\/dl\/(v\d+\.\d+\.\d+)\/(CLess_(\d+\.\d+\.\d+)\.apk|SHA256SUMS\.txt)$/;
 const ALLOWED_ORIGINS = new Set([
+  "https://cless.bitpirate.cn",
   "https://cless.captainxq.me",
   "https://cless.pages.dev",
   "http://localhost:4173",
@@ -457,7 +458,7 @@ async function handleLatestJson(selfOrigin) {
   const apk = assets.find((a) => a && typeof a.name === "string" && a.name.toLowerCase().endsWith(".apk")) || null;
   const apkName = apk ? apk.name : `CLess_${ver}.apk`;
   const githubUrl = apk?.browser_download_url || `https://github.com/${REPO}/releases/download/${tag}/${apkName}`;
-  const origin = selfOrigin || "https://cless.captainxq.me";
+  const origin = selfOrigin || "https://cless.bitpirate.cn";
   const payload = {
     version: ver,
     tag,
